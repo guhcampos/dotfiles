@@ -431,6 +431,10 @@
       ###############################################################################
 
       # Keep the sandbox environment independent of the primary user's dotfiles.
+      if [[ -f "${HOME}/.env" ]]; then
+        source "${HOME}/.env"
+      fi
+
       case ":${PATH:-}:" in
         *:/opt/homebrew/bin:*) ;;
         *) PATH="/opt/homebrew/bin${PATH:+:${PATH}}" ;;
