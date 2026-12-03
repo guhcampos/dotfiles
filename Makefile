@@ -1,6 +1,10 @@
 SHELL := /bin/bash
 ANSIBLE := /opt/homebrew/bin/ansible-playbook
 
+AGENT_SKILLS_REPO_URL ?= https://github.com/guhcampos/guhcampos-skills.git
+AGENT_SKILLS_REPO_DIR ?= $(HOME)/.local/share/guhcampos-skills
+AGENT_SKILLS_DIR ?= $(HOME)/.agents/skills
+
 ################################################################################
 # layout:
 #   dotfiles/   per-user configuration, symlinked into $HOME by scripts/link-dotfiles.sh
@@ -9,11 +13,19 @@ ANSIBLE := /opt/homebrew/bin/ansible-playbook
 #               after the NATO phonetic alphabet to keep this repository free
 #               of employer/project names.
 ################################################################################
-all: | dotfiles
+.PHONY: all workstation dotfiles skills
+all: workstation
 
-.PHONY: dotfiles
+workstation: dotfiles skills brew
+
 dotfiles:
 	./scripts/link-dotfiles.sh
+
+skills:
+	AGENT_SKILLS_REPO_URL='$(AGENT_SKILLS_REPO_URL)' \
+	AGENT_SKILLS_REPO_DIR='$(AGENT_SKILLS_REPO_DIR)' \
+	AGENT_SKILLS_DIR='$(AGENT_SKILLS_DIR)' \
+	bash ./scripts/link-agent-skills.sh
 
 .PHONY: brew
 brew:
@@ -43,4 +55,4 @@ sandbox:
 	@:
 
 
-.DEFAULT_GOAL=dotfiles
+.DEFAULT_GOAL := workstation
