@@ -1,0 +1,171 @@
+#!/bin/bash
+set -euo pipefail
+
+functions_file="${XDG_CONFIG_HOME:-${HOME}/.config}/bash.d/30_functions.bash"
+# shellcheck disable=SC1090
+source "$functions_file"
+
+if (($# < 1)); then
+  printf 'git-repo-maintenance: expected config path argument\n' >&2
+  exit 2
+fi
+
+config_file="$1"
+if [[ ! -r "$config_file" ]]; then
+  guh_log "configuration file is not readable: $config_file" >&2
+  exit 1
+fi
+
+if ! command -v ruby >/dev/null 2>&1; then
+  guh_log 'Ruby is required to read the YAML maintenance configuration' >&2
+  exit 1
+fi
+
+if ! command -v git >/dev/null 2>&1; then
+  guh_log 'Git was not found' >&2
+  exit 1
+fi
+
+repository_roots="$(ruby -r yaml -e '
+  config = YAML.safe_load(File.read(ARGV.fetch(0))) || {}
+  abort "configuration root must be a YAML mapping" unless config.is_a?(Hash)
+
+  maintenance = config["maintenance"] || {}
+  abort "maintenance must be a YAML mapping" unless maintenance.is_a?(Hash)
+  task = maintenance["git-repo-maintenance"] || {}
+  abort "maintenance.git-repo-maintenance must be a YAML mapping" unless task.is_a?(Hash)
+  roots = task.fetch("repository_roots", [])
+  abort "maintenance.git-repo-maintenance.repository_roots must be a YAML list of paths" unless roots.is_a?(Array) && roots.all? { |root| root.is_a?(String) }
+  roots.each { |root| puts root }
+' "$config_file")"
+
+errors=0
+
+report_error() {
+  guh_log "$1" >&2
+  errors=1
+}
+
+cleanup_worktree() {
+  local worktree_path="$1" worktree_head="$2" worktree_branch="$3"
+
+  [[ -n "$worktree_path" ]] || return 0
+  [[ "$worktree_path" != "$repo" ]] || return 0
+  [[ "$worktree_branch" != "refs/heads/$main_branch" ]] || return 0
+
+  if git -C "$repo" merge-base --is-ancestor "$worktree_head" "$main_ref"; then
+    if git -C "$repo" worktree remove "$worktree_path"; then
+      guh_log "removed merged worktree $worktree_path"
+    else
+      report_error "could not remove merged worktree $worktree_path"
+    fi
+  fi
+}
+
+maintain_repository() {
+  local repo="$1"
+  local main_ref="" main_branch current_branch worktree_path worktree_head worktree_branch line
+  repo="$(git -C "$repo" rev-parse --show-toplevel)"
+
+  guh_log "maintaining repository $repo"
+
+  if ! git -C "$repo" fetch --all; then
+    report_error "git fetch failed in $repo"
+  fi
+
+  main_ref="$(git -C "$repo" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  if [[ -z "$main_ref" ]]; then
+    for candidate in origin/main origin/master main master; do
+      if git -C "$repo" rev-parse --verify --quiet "$candidate^{commit}" >/dev/null; then
+        main_ref="$candidate"
+        break
+      fi
+    done
+  fi
+
+  if [[ -z "$main_ref" ]]; then
+    report_error "could not determine the main branch in $repo"
+  else
+    main_branch="${main_ref#*/}"
+    current_branch="$(git -C "$repo" branch --show-current)"
+
+    if git -C "$repo" status --porcelain --untracked-files=all | grep -q .; then
+      report_error "skipping rebase in $repo because its working tree is not clean"
+    elif git -C "$repo" rev-parse --verify --quiet REBASE_HEAD >/dev/null; then
+      report_error "skipping rebase in $repo because another rebase is already in progress"
+    elif ! git -C "$repo" rebase "$main_ref"; then
+      if ! git -C "$repo" rebase --abort; then
+        report_error "could not abort the failed rebase in $repo"
+      fi
+      report_error "could not rebase the current branch in $repo onto $main_ref"
+    fi
+
+    worktree_path=""
+    worktree_head=""
+    worktree_branch=""
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      case "$line" in
+      'worktree '*)
+        worktree_path="${line#worktree }"
+        ;;
+      'HEAD '*)
+        worktree_head="${line#HEAD }"
+        ;;
+      'branch '*)
+        worktree_branch="${line#branch }"
+        ;;
+      '')
+        cleanup_worktree "$worktree_path" "$worktree_head" "$worktree_branch"
+        worktree_path=""
+        worktree_head=""
+        worktree_branch=""
+        ;;
+      esac
+    done < <(git -C "$repo" worktree list --porcelain)
+    cleanup_worktree "$worktree_path" "$worktree_head" "$worktree_branch"
+
+    current_branch="$(git -C "$repo" branch --show-current)"
+    while IFS= read -r branch; do
+      [[ -n "$branch" ]] || continue
+      [[ "$branch" != "$main_branch" ]] || continue
+      [[ "$branch" != "$current_branch" ]] || continue
+      if git -C "$repo" branch -d "$branch"; then
+        guh_log "deleted merged branch $branch in $repo"
+      else
+        report_error "could not delete merged branch $branch in $repo"
+      fi
+    done < <(git -C "$repo" for-each-ref --merged="$main_ref" \
+      --format='%(refname:short)' refs/heads)
+  fi
+
+  if ! git -C "$repo" gc --aggressive; then
+    report_error "git gc --aggressive failed in $repo"
+  fi
+}
+
+if [[ -z "$repository_roots" ]]; then
+  guh_log 'no git repository roots are configured; skipping'
+else
+  while IFS= read -r root; do
+    [[ -n "$root" ]] || continue
+    if [[ "$root" != /* ]]; then
+      report_error "repository root must be an absolute path: $root"
+      continue
+    fi
+    if [[ ! -d "$root" ]]; then
+      report_error "repository root does not exist: $root"
+      continue
+    fi
+    root="$(cd "$root" && pwd -P)"
+
+    shopt -s nullglob
+    for candidate in "$root"/* "$root"/.[!.]* "$root"/..?*; do
+      [[ -d "$candidate" ]] || continue
+      if git -C "$candidate" rev-parse --show-toplevel >/dev/null 2>&1; then
+        maintain_repository "$candidate"
+      fi
+    done
+  done <<<"$repository_roots"
+fi
+
+exit "$errors"

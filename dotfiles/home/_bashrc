@@ -18,7 +18,7 @@ if [[ -x "${GUHCAMPOS_BASHD}" ]]; then
 fi
 
 if [ -e "$XDG_CONFIG_HOME/bash.d" ]; then
-  for lib in "$HOME"/.config/bash.d/*.sh; do
+  for lib in "$HOME"/.config/bash.d/*.bash; do
     # shellcheck disable=SC1090
     source "$lib"
   done

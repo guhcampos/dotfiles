@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+functions_file="${XDG_CONFIG_HOME:-${HOME}/.config}/bash.d/30_functions.bash"
+# shellcheck disable=SC1090
+source "$functions_file"
+
+if (($# < 2)); then
+  printf 'homebrew-upgrade: expected config path and dotfiles root arguments\n' >&2
+  exit 2
+fi
+
+dotfiles_root="$2"
+brew=""
+for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+  if [[ -x "$candidate" ]]; then
+    brew="$candidate"
+    break
+  fi
+done
+
+if [[ -z "$brew" ]] && command -v brew >/dev/null 2>&1; then
+  brew="$(command -v brew)"
+fi
+
+if [[ -z "$brew" ]]; then
+  guh_log 'Homebrew was not found' >&2
+  exit 1
+fi
+
+guh_log 'running brew update'
+"$brew" update
+
+guh_log 'running brew upgrade'
+"$brew" upgrade
+
+guh_log "recording installed packages to $dotfiles_root/Brewfile"
+"$brew" bundle dump --force --file="$dotfiles_root/Brewfile"

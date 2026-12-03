@@ -52,6 +52,16 @@ while IFS= read -r -d '' src; do
   link_file "$src" "${HOME}/${rel}"
 done < <(find "$repo/dotfiles/home" -type f -print0)
 
+config_home="${XDG_CONFIG_HOME:-${HOME}/.config}"
+config_file="$config_home/guhcampos/config.yaml"
+if [ -e "$config_file" ] || [ -L "$config_file" ]; then
+  printf 'link-dotfiles: keeping existing configuration %s\n' "$config_file"
+else
+  mkdir -p "$(dirname "$config_file")"
+  cp "$repo/config.yaml.example" "$config_file"
+  printf 'link-dotfiles: created configuration %s\n' "$config_file"
+fi
+
 # Stale links for removed source files are left alone; we don't scan all of $HOME.
 printf 'link-dotfiles: created %d, repointed %d, backed up %d\n' \
   "${#created[@]}" "${#repointed[@]}" "${#backed_up[@]}"

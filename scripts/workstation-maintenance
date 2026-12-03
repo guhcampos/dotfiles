@@ -1,0 +1,133 @@
+#!/bin/bash
+# Runs routine workstation maintenance tasks, typically from launchd.
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+dotfiles_root="$(cd "$script_dir/.." && pwd -P)"
+task_dir="$script_dir/workstation-maintenance-tasks"
+state_dir="${HOME}/.local/state/workstation-maintenance"
+log_file="$state_dir/run.log"
+last_success_file="$state_dir/last-success"
+lock_dir="$state_dir/.lock"
+config_file="${WORKSTATION_CONFIG_FILE:-${XDG_CONFIG_HOME:-${HOME}/.config}/guhcampos/config.yaml}"
+error_log="${HOME}/Desktop/$(date '+%Y-%m-%d')-errors.log"
+
+mkdir -p "$state_dir"
+exec >>"$log_file" 2>&1
+
+functions_file="${XDG_CONFIG_HOME:-${HOME}/.config}/bash.d/30_functions.bash"
+if [[ ! -r "$functions_file" ]]; then
+  printf 'Required shell functions file is not readable: %s\n' "$functions_file" >&2
+  exit 1
+fi
+# shellcheck disable=SC1090
+source "$functions_file"
+
+notify_failure() {
+  local status="$1"
+  guh_log "workstation maintenance failed with exit status $status" >&2
+  /usr/bin/osascript \
+    -e 'display notification "One or more workstation maintenance tasks failed. Check ~/Desktop/YYYY-MM-DD-errors.log." with title "Workstation maintenance failed" sound name "Basso"' \
+    >/dev/null 2>&1 || true
+}
+
+cleanup() {
+  local status="$?"
+  rmdir "$lock_dir" 2>/dev/null || true
+  if ((status != 0)); then
+    notify_failure "$status"
+  fi
+  exit "$status"
+}
+
+log_error() {
+  local message="$1"
+  mkdir -p "$(dirname "$error_log")"
+  guh_log "$message" | tee -a "$error_log" >&2
+}
+
+run_task() {
+  local task="$1"
+  local stdout_file stderr_file status
+  stdout_file="$(mktemp "$state_dir/stdout.XXXXXX")"
+  stderr_file="$(mktemp "$state_dir/stderr.XXXXXX")"
+
+  guh_log "starting task: $task"
+  if /bin/bash "$task_dir/$task" "$config_file" "$dotfiles_root" \
+    >"$stdout_file" 2>"$stderr_file"; then
+    status=0
+  else
+    status="$?"
+  fi
+
+  cat "$stdout_file"
+  cat "$stderr_file" >&2
+  if [[ -s "$stderr_file" ]] || ((status != 0)); then
+    mkdir -p "$(dirname "$error_log")"
+    {
+      guh_log "task $task reported an error"
+      cat "$stderr_file"
+      if ((status != 0)); then
+        guh_log "task $task exited with status $status"
+      fi
+    } >>"$error_log"
+  fi
+
+  rm -f "$stdout_file" "$stderr_file"
+  guh_log "finished task: $task (status $status)"
+  return "$status"
+}
+
+printf '\n'
+guh_log 'workstation maintenance started'
+
+if (($# > 1)); then
+  log_error 'usage: workstation-maintenance [all|homebrew-upgrade|git-repo-maintenance]'
+  exit 2
+fi
+
+requested_task="${1:-all}"
+case "$requested_task" in
+all)
+  tasks=(homebrew-upgrade git-repo-maintenance)
+  ;;
+homebrew-upgrade | git-repo-maintenance)
+  tasks=("$requested_task")
+  ;;
+*)
+  log_error "unknown task: $requested_task"
+  log_error 'usage: workstation-maintenance [all|homebrew-upgrade|git-repo-maintenance]'
+  exit 2
+  ;;
+esac
+
+if ! mkdir "$lock_dir" 2>/dev/null; then
+  guh_log 'another maintenance run is already in progress; skipping'
+  exit 0
+fi
+trap cleanup EXIT
+
+today="$(date '+%Y-%m-%d')"
+if [[ "$requested_task" == all ]] && [[ -r "$last_success_file" ]] &&
+  [[ "$(cat "$last_success_file")" == "$today" ]]; then
+  guh_log 'already completed successfully today; skipping'
+  exit 0
+fi
+
+failures=0
+for task in "${tasks[@]}"; do
+  if ! run_task "$task"; then
+    failures=1
+  fi
+done
+
+if ((failures == 0)) && [[ "$requested_task" == all ]]; then
+  printf '%s\n' "$today" >"$last_success_file.tmp"
+  mv "$last_success_file.tmp" "$last_success_file"
+fi
+
+if ((failures != 0)); then
+  exit 1
+fi
+
+guh_log 'workstation maintenance completed successfully'

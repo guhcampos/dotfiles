@@ -1,0 +1,7 @@
+# Configuration for optional guhcampos dotfiles features.
+sandboxes: {}
+
+maintenance:
+  git-repo-maintenance:
+    # Each root contains direct child directories that are Git repositories.
+    repository_roots: []
