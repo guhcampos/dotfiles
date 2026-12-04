@@ -18,8 +18,15 @@ all: workstation
 
 workstation: dotfiles skills brew
 
-dotfiles:
+MAINTENANCE_BIN := $(HOME)/.local/bin/workstation-maintenance
+MAINTENANCE_SCRIPT := $(CURDIR)/scripts/workstation-maintenance
+
+dotfiles: $(MAINTENANCE_BIN)
 	./scripts/link-dotfiles.sh
+
+$(MAINTENANCE_BIN): $(MAINTENANCE_SCRIPT)
+	@mkdir -p $(@D)
+	ln -sfn $< $@
 
 skills:
 	AGENT_SKILLS_REPO_URL='$(AGENT_SKILLS_REPO_URL)' \
@@ -55,4 +62,4 @@ sandbox:
 	@:
 
 
-.DEFAULT_GOAL := workstation
+.DEFAULT_GOAL := dotfiles

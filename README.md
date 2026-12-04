@@ -24,26 +24,6 @@ Then deploy a new workstation from scratch:
 make dotfiles
 ```
 
-## CONFIGURATION
-
-Some features require a bit of configuration, and a configuration file will have been created under `${XDG_CONFIG_HOME}/guhcampos/config.yaml` if it dit not exist. The file should contain the necessary documentation to edit it, but here goes a sample:
-
-```yaml
-sandboxes: # configurations for the "Workspace Sandboxes" feature
-  alfa: # sandbox name
-    user: "alfa". # unix user name
-    group: "alfa" # unix group name
-    uid: ""       # empty usees the next available uid
-    gid: ""       # empty uses the next available gid
-    color: "cyan" # a color for the terminal prompt chosen from starship's supported values: https://starship.rs/advanced-config/#style-strings
-
-maintenance: # configuration for the "Workstation Maintenance" feature
-    git-repo-maintenance: # configuration for the `git-repo-maintenance` task
-        repository_roots: # root directories to search for git repositories to keep in-sync
-          - /Some/Repository/Root # all git repositories in this folder will be synced by the task
-
-```
-
 ## FEATURES
 
 ### WORKSPACE SANDBOXES
@@ -85,19 +65,42 @@ for ACP clients:
 ${HOME}/.local/bin/opencode-acp-client <sandbox>
 ```
 
-### `workstation-maintenance`
+### LOCAL AGENT SKILLS
 
-`workstation-maintenance` is an entrypoint script designed to execute every morning when I login or resume my machine. On a Mac, it's installed as a `launchd` agent. The script executes a series of small self-contained other scripts with mundane tasks. By default it will execute all tasks, but it may be launched with just a particular task, examples:
+This repository can _optionaly_ deploy my [guhcampos-skills](https://github.com/guhcampos/guhcampos-skills), a collection of my generally useful Agent Skills.
+
+By default, the repository will be cloned into `$HOME/.local/share/guhcampos-skills` and each individual skill will be symlinked into `$HOME/.agents/skills`.
+
+>[!note]
+> Skills in `guhcampos-skills` are split into directories, representing categories, these will be flattened out when linked into `$HOME/.agents/skills` to ensure compatibility with Zed and Claude Code, which don't recursively search skill directories.
+
+#### INSTALLING AND MANAGING SKILLS
+
+The skill installation is optional:
+
+```bash
+make skills
+````
+
+All skills will be installed by default, but you can control this behavior filtering out individual skills or whole categories using a configuration file. See [CONFIGURATION](#configuration) for details.
+
+### WORKSTATION MAINTENANCE
+
+`workstation-maintenance` is an entrypoint script designed to execute every morning when I login or resume my machine. On a Mac, it's installed as a `launchd` agent.
+
+The script executes a series of small self-contained tasks. By default it will execute all tasks, but it may be launched with just a particular task, examples:
 
 ```bash
 # executes all tasks
-workstation-maintenance all 
+workstation-maintenance all
 
 # executes just the homebrew-upgrade task
 workstation-maintenance homebrew-upgrade
 ```
 
 #### TASKS
+
+Each task is an individual script that may be executed independently if desired.
 
 ##### `homebrew-upgrade`
 
@@ -107,7 +110,6 @@ This simple task simply ensures all my applications installed with [`brew`](http
 
 > [!note]
 >  for the purposes of git branch naming "main" means whatever is the main branch for that particular repository, usually `main` but often still `master`
->  
 
 
 This task searches a list of folders for direct child folders which are `git` repositories and runs a series of housekeeping tasks:
@@ -120,3 +122,28 @@ This task searches a list of folders for direct child folders which are `git` re
 #### ERROR HANDLING
 
 All errors are simply ignored and logged into a file named after the current date: `YYYY-MM-DD-errors.log` on my Desktop, so I can take a look a them at my own convenience.
+
+## CONFIGURATION {#configuration}
+
+Some features require a bit of configuration, and a `config.yaml` will have been created under `${XDG_CONFIG_HOME}/guhcampos/config.yaml` if it dit not exist. The file should contain the necessary documentation to edit it, but here goes a sample:
+
+```yaml
+sandboxes: # configurations for the "Workspace Sandboxes" feature
+  alfa: # sandbox name
+    user: "alfa"  # unix user name
+    group: "alfa" # unix group name
+    uid: ""       # empty usees the next available uid
+    gid: ""       # empty uses the next available gid
+    color: "cyan" # a color for the terminal prompt chosen from starship supported values:
+                  # - https://starship.rs/advanced-config/#style-strings
+
+skills: # configuration for the "Local Agent Skills" feature
+  disabled-categories: [] # prevent installing all skills within a category (the folders in `guhcampos-skills`)
+  disabled-skills: []     # prevent installing a list of individual skills
+
+maintenance: # configuration for the "Workstation Maintenance" feature
+    git-repo-maintenance: # configuration for the `git-repo-maintenance` task
+        repository_roots: # root directories to search for git repositories to keep in-sync
+          - /Some/Repository/Root # all git repositories in this folder will be synced by the task
+
+```

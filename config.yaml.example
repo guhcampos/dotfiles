@@ -1,6 +1,11 @@
 # Configuration for optional guhcampos dotfiles features.
 sandboxes: {}
 
+skills:
+  # Category names and skill directory names disabled on this machine.
+  disabled-categories: []
+  disabled-skills: []
+
 maintenance:
   git-repo-maintenance:
     # Each root contains direct child directories that are Git repositories.

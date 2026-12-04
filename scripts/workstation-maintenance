@@ -2,7 +2,25 @@
 # Runs routine workstation maintenance tasks, typically from launchd.
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+_resolve_script_path() {
+  local _path="$1" _directory _target
+
+  while [[ -L "$_path" ]]; do
+    _directory="$(cd "$(dirname "$_path")" && pwd -P)"
+    _target="$(readlink "$_path")"
+    if [[ "$_target" == /* ]]; then
+      _path="$_target"
+    else
+      _path="$_directory/$_target"
+    fi
+  done
+
+  printf '%s\n' "$_path"
+}
+
+# Resolve the installed symlink so task paths and the dotfiles root refer to the module.
+script_path="$(_resolve_script_path "${BASH_SOURCE[0]}")"
+script_dir="$(cd "$(dirname "$script_path")" && pwd -P)"
 dotfiles_root="$(cd "$script_dir/.." && pwd -P)"
 task_dir="$script_dir/workstation-maintenance-tasks"
 state_dir="${HOME}/.local/state/workstation-maintenance"
@@ -23,20 +41,9 @@ fi
 # shellcheck disable=SC1090
 source "$functions_file"
 
-notify_failure() {
-  local status="$1"
-  guh_log "workstation maintenance failed with exit status $status" >&2
-  /usr/bin/osascript \
-    -e 'display notification "One or more workstation maintenance tasks failed. Check ~/Desktop/YYYY-MM-DD-errors.log." with title "Workstation maintenance failed" sound name "Basso"' \
-    >/dev/null 2>&1 || true
-}
-
 cleanup() {
   local status="$?"
   rmdir "$lock_dir" 2>/dev/null || true
-  if ((status != 0)); then
-    notify_failure "$status"
-  fi
   exit "$status"
 }
 
@@ -127,7 +134,7 @@ if ((failures == 0)) && [[ "$requested_task" == all ]]; then
 fi
 
 if ((failures != 0)); then
-  exit 1
+  guh_log "workstation maintenance completed with errors; see $error_log"
+else
+  guh_log 'workstation maintenance completed successfully'
 fi
-
-guh_log 'workstation maintenance completed successfully'
