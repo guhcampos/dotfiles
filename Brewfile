@@ -11,12 +11,18 @@ brew "age"
 brew "ansible"
 # GitOps Continuous Delivery for Kubernetes
 brew "argocd"
+# Automatically exclude development dependencies from Time Machine backups
+brew "asimov", restart_service: :changed
 # Securely manage AWS API credentials using AWS SSO
 brew "aws-sso-cli"
 # Official Amazon AWS command-line interface
 brew "awscli"
 # Programmable completion for Bash 4.2+
 brew "bash-completion@2"
+# Container runtimes on MacOS (and Linux) with minimal setup
+brew "colima"
+# GNU File, Shell, and Text utilities
+brew "coreutils"
 # Load/unload environment variables based on $PWD
 brew "direnv"
 # Perl lib for reading and writing EXIF metadata
@@ -117,10 +123,6 @@ cask "balenaetcher"
 cask "betterdisplay"
 # Web browser focusing on privacy
 cask "brave-browser"
-# Terminal-based AI coding assistant
-cask "claude-code"
-# Command-line agent for Cursor
-cask "cursor-cli"
 # Voice and text chat software
 cask "discord"
 # App to build and share containerised applications and microservices
@@ -133,9 +135,13 @@ cask "element"
 cask "elgato-stream-deck"
 # Web browser
 cask "firefox"
+# Narrow monospaced coding typeface with configurable character shapes
 cask "font-iosevka"
+# Compact San Francisco system typeface for watchOS
 cask "font-sf-compact"
+# Monospaced San Francisco typeface for code and terminals
 cask "font-sf-mono"
+# San Francisco system typeface for Apple platforms
 cask "font-sf-pro"
 # Set of tools to manage resources and applications hosted on Google Cloud
 cask "gcloud-cli"
@@ -188,7 +194,6 @@ cask "zed"
 # Video communication and virtual meeting platform
 cask "zoom"
 vscode "4ops.terraform"
-vscode "anthropic.claude-code"
 vscode "charliermarsh.ruff"
 vscode "esbenp.prettier-vscode"
 vscode "hashicorp.hcl"
@@ -199,7 +204,6 @@ vscode "ms-python.vscode-python-envs"
 vscode "redhat.vscode-yaml"
 go "golang.org/x/tools/gopls"
 go "istio.io/istio/istioctl/cmd/istioctl"
-go "github.com/fusakla/promruval/v3"
 go "honnef.co/go/tools/cmd/staticcheck"
 npm "openclaw"
 npm "tailwindcss"
