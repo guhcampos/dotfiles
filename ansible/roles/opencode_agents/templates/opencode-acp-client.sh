@@ -15,16 +15,12 @@ set -u
 selector="${1:?usage: opencode-acp-client <profile-or-account>}"
 account=""
 
-
-# Also accept the mapped local macOS account name.
-if [ -z "${account}" ]; then
-    case "${selector}" in
+case "${selector}" in
 {% for u in sandbox_users %}
-        "{{ u.account }}") account="{{ u.account }}" ;;
+    "{{ u.profile }}"|"{{ u.account }}") account="{{ u.account }}" ;;
 {% endfor %}
-        *) echo "workstation: unknown sandbox profile or account ${selector}" >&2; exit 1 ;;
-    esac
-fi
+    *) echo "workstation: unknown sandbox or account ${selector}" >&2; exit 1 ;;
+esac
 
 home="/Users/${account}"
 if [ ! -d "${home}" ]; then
@@ -34,6 +30,6 @@ fi
 
 cd "${home}" || exit 1
 
+
 exec /usr/bin/sudo -n -u "${account}" -H \
-    /usr/bin/env PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
-    /opt/homebrew/bin/opencode acp
+    /bin/bash -c 'set -a; [ -f "${HOME}/.env" ] && . "${HOME}/.env"; set +a; exec /usr/bin/env PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" /opt/homebrew/bin/opencode acp'
