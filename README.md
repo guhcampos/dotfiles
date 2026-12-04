@@ -123,7 +123,7 @@ This task searches a list of folders for direct child folders which are `git` re
 
 All errors are simply ignored and logged into a file named after the current date: `YYYY-MM-DD-errors.log` on my Desktop, so I can take a look a them at my own convenience.
 
-## CONFIGURATION {#configuration}
+## CONFIGURATION
 
 Some features require a bit of configuration, and a `config.yaml` will have been created under `${XDG_CONFIG_HOME}/guhcampos/config.yaml` if it dit not exist. The file should contain the necessary documentation to edit it, but here goes a sample:
 
