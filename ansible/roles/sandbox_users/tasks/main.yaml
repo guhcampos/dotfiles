@@ -646,23 +646,25 @@
     dest: /Users/{{ item.account }}/.gitconfig.local
     owner: "{{ item.account }}"
     group: "{{ item.group }}"
-    mode: "0600"
+    mode: "0660"
     force: false
   loop: "{{ sandbox_users }}"
   loop_control:
     label: "{{ item.account }}"
 
-- name: Enforce 0600 on the profile .gitconfig.local files
+- name: Enforce 0660 on the profile .gitconfig.local files
   ansible.builtin.file:
     path: /Users/{{ item.account }}/.gitconfig.local
     owner: "{{ item.account }}"
     group: "{{ item.group }}"
-    mode: "0600"
+    mode: "0660"
   loop: "{{ sandbox_users }}"
   loop_control:
     label: "{{ item.account }}"
 
 - name: Install the generic sandbox agent instructions
+  # skipped when a per-sandbox override will replace it, otherwise the generic
+  # and override copies would overwrite each other on every run
   ansible.builtin.copy:
     src: AGENTS.md
     dest: /Users/{{ item.account }}/AGENTS.md
@@ -671,22 +673,33 @@
     mode: "0644"
   loop: "{{ sandbox_users }}"
   loop_control:
+    index_var: context_idx
     label: "{{ item.profile }}"
+  when:
+    - sandbox_context_dir | length == 0
+      or not sandbox_context_agents_check.results[context_idx].stat.exists
 
 - name: Install the generic sandbox user context
+  # skipped when a shared or per-sandbox override will replace it, otherwise
+  # the generic and override copies would overwrite each other on every run
   ansible.builtin.copy:
-    src: USERS.md
-    dest: /Users/{{ item.account }}/USERS.md
+    src: USER.md
+    dest: /Users/{{ item.account }}/USER.md
     owner: "{{ item.account }}"
     group: "{{ item.group }}"
     mode: "0644"
   loop: "{{ sandbox_users }}"
   loop_control:
+    index_var: context_idx
     label: "{{ item.profile }}"
+  when:
+    - sandbox_context_dir | length == 0
+      or (not sandbox_context_shared_user_check.stat.exists
+          and not sandbox_context_user_check.results[context_idx].stat.exists)
 
-- name: Install a USER.md compatibility copy of the generic context
+- name: Override the sandbox USER.md with the shared workstation USER.md
   ansible.builtin.copy:
-    src: USERS.md
+    src: "{{ sandbox_context_dir }}/USER.md"
     dest: /Users/{{ item.account }}/USER.md
     owner: "{{ item.account }}"
     group: "{{ item.group }}"
@@ -694,17 +707,6 @@
   loop: "{{ sandbox_users }}"
   loop_control:
     label: "{{ item.profile }}"
-
-- name: Override sandbox user context with the shared workstation USER.md
-  ansible.builtin.copy:
-    src: "{{ sandbox_context_dir }}/USER.md"
-    dest: "/Users/{{ item.0.account }}/{{ item.1 }}"
-    owner: "{{ item.0.account }}"
-    group: "{{ item.0.group }}"
-    mode: "0644"
-  loop: "{{ sandbox_users | product(['USER.md', 'USERS.md']) | list }}"
-  loop_control:
-    label: "{{ item.0.profile }}/{{ item.1 }}"
   when:
     - sandbox_context_dir is defined
     - sandbox_context_dir | length > 0
@@ -726,25 +728,9 @@
     - sandbox_context_dir | length > 0
     - sandbox_context_agents_check.results[context_idx].stat.exists
 
-- name: Override sandbox USERS.md with per-sandbox workstation files
+- name: Override the sandbox USER.md with per-sandbox workstation files
   ansible.builtin.copy:
-    src: "{{ sandbox_context_dir }}/{{ item.profile }}/USERS.md"
-    dest: /Users/{{ item.account }}/USERS.md
-    owner: "{{ item.account }}"
-    group: "{{ item.group }}"
-    mode: "0644"
-  loop: "{{ sandbox_users }}"
-  loop_control:
-    index_var: context_idx
-    label: "{{ item.profile }}"
-  when:
-    - sandbox_context_dir is defined
-    - sandbox_context_dir | length > 0
-    - sandbox_context_users_check.results[context_idx].stat.exists
-
-- name: Install a USER.md compatibility copy of per-sandbox USERS.md
-  ansible.builtin.copy:
-    src: "{{ sandbox_context_dir }}/{{ item.profile }}/USERS.md"
+    src: "{{ sandbox_context_dir }}/{{ item.profile }}/USER.md"
     dest: /Users/{{ item.account }}/USER.md
     owner: "{{ item.account }}"
     group: "{{ item.group }}"
@@ -756,4 +742,13 @@
   when:
     - sandbox_context_dir is defined
     - sandbox_context_dir | length > 0
-    - sandbox_context_users_check.results[context_idx].stat.exists
+    - sandbox_context_user_check.results[context_idx].stat.exists
+
+- name: Remove the legacy USERS.md files from the sandbox homes
+  # earlier releases installed a USERS.md alongside USER.md; it was a typo
+  ansible.builtin.file:
+    path: /Users/{{ item.account }}/USERS.md
+    state: absent
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    label: "{{ item.account }}"

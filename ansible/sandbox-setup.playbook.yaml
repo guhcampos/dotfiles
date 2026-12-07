@@ -7,6 +7,8 @@
   vars:
     primary_user: gustavo
     sandbox_profile: ""
+    # empty disables the optional context overrides; -e on the command line wins
+    sandbox_context_dir: ""
     sandbox_config_file: >-
       {{ (lookup('ansible.builtin.env', 'XDG_CONFIG_HOME')
           | default(lookup('ansible.builtin.env', 'HOME') ~ '/.config', true))
@@ -140,11 +142,12 @@
       when: sandbox_context_dir is defined and sandbox_context_dir | length > 0
       become: false
 
+    # the three checks below always run so the role can rely on their
+    # registers; with an empty sandbox_context_dir they simply stat / paths
     - name: Check for a shared sandbox USER.md override
       ansible.builtin.stat:
         path: "{{ sandbox_context_dir }}/USER.md"
       register: sandbox_context_shared_user_check
-      when: sandbox_context_dir is defined and sandbox_context_dir | length > 0
       become: false
 
     - name: Check each selected sandbox AGENTS.md override
@@ -154,17 +157,15 @@
       loop_control:
         label: "{{ item.profile }}"
       register: sandbox_context_agents_check
-      when: sandbox_context_dir is defined and sandbox_context_dir | length > 0
       become: false
 
-    - name: Check each selected sandbox USERS.md override
+    - name: Check each selected sandbox USER.md override
       ansible.builtin.stat:
-        path: "{{ sandbox_context_dir }}/{{ item.profile }}/USERS.md"
+        path: "{{ sandbox_context_dir }}/{{ item.profile }}/USER.md"
       loop: "{{ sandbox_users }}"
       loop_control:
         label: "{{ item.profile }}"
-      register: sandbox_context_users_check
-      when: sandbox_context_dir is defined and sandbox_context_dir | length > 0
+      register: sandbox_context_user_check
       become: false
   roles:
     - role: sandbox_users

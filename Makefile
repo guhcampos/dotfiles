@@ -48,7 +48,7 @@ sandboxes:
 	cd ansible && $(ANSIBLE) -i 'localhost,' -K sandbox-setup.playbook.yaml $(SANDBOX_CONTEXT_ARGS)
 
 sandboxes-check:
-	cd ansible && $(ANSIBLE) -i 'localhost,' -K sandbox-setup.playbook.yaml --check $(SANDBOX_CONTEXT_ARGS)
+	cd ansible && $(ANSIBLE) -i 'localhost,' -v -K sandbox-setup.playbook.yaml --check $(SANDBOX_CONTEXT_ARGS)
 
 .PHONY: sandbox
 sandbox:
