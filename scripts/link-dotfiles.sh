@@ -54,7 +54,14 @@ done < <(find "$repo/dotfiles/home" -type f -print0)
 
 config_home="${XDG_CONFIG_HOME:-${HOME}/.config}"
 config_file="$config_home/guhcampos/config.yaml"
-if [ -e "$config_file" ] || [ -L "$config_file" ]; then
+workstation_config="${WORKSTATION_CONFIG:-}"
+if [ -n "$workstation_config" ]; then
+  if [ ! -f "$workstation_config" ]; then
+    printf 'link-dotfiles: workstation configuration not found: %s\n' "$workstation_config" >&2
+    exit 1
+  fi
+  link_file "$workstation_config" "$config_file"
+elif [ -e "$config_file" ] || [ -L "$config_file" ]; then
   printf 'link-dotfiles: keeping existing configuration %s\n' "$config_file"
 else
   mkdir -p "$(dirname "$config_file")"

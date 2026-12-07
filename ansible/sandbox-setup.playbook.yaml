@@ -7,102 +7,165 @@
   vars:
     primary_user: gustavo
     sandbox_profile: ""
-    sandbox_account_map_reference: "op://secrets-guhcampos/guhcampos-dotfiles/sandbox-codename-mapping"
-    sandbox_profiles:
-      - { profile: alfa, public_port: 4101, internal_port: 4102 }
-      - { profile: bravo, public_port: 4103, internal_port: 4104 }
-      - { profile: charlie, public_port: 4105, internal_port: 4106 }
+    sandbox_config_file: >-
+      {{ (lookup('ansible.builtin.env', 'XDG_CONFIG_HOME')
+          | default(lookup('ansible.builtin.env', 'HOME') ~ '/.config', true))
+          }}/guhcampos/config.yaml
   pre_tasks:
-    - name: Read the sandbox account map from 1Password
-      ansible.builtin.command:
-        argv:
-          - op
-          - read
-          - "{{ sandbox_account_map_reference }}"
-      register: sandbox_account_map_command
-      changed_when: false
-      check_mode: false
-      failed_when: false
+    - name: Check that the workstation configuration exists
+      ansible.builtin.stat:
+        path: "{{ sandbox_config_file }}"
+        # make dotfiles installs the workstation config as a symlink
+        follow: true
+      register: sandbox_config_file_check
       become: false
-      no_log: true
 
-    - name: Verify that the 1Password account map was read
+    - name: Require the workstation configuration
       ansible.builtin.assert:
-        that: sandbox_account_map_command.rc == 0
-        fail_msg: "Could not read the sandbox account map from 1Password; unlock the CLI and check the secret reference."
+        that:
+          - sandbox_config_file_check.stat.exists
+          - sandbox_config_file_check.stat.isreg
+        fail_msg: >-
+          Could not read {{ sandbox_config_file }}. Run `make dotfiles` to create
+          the workstation configuration, then configure its sandboxes section.
+      become: false
 
-    - name: Parse the sandbox account map YAML
+    - name: Load the workstation configuration
+      ansible.builtin.include_vars:
+        file: "{{ sandbox_config_file }}"
+        name: workstation_config
+      become: false
+
+    - name: Validate the sandbox configuration
+      ansible.builtin.assert:
+        that:
+          - workstation_config.sandboxes is defined
+          - workstation_config.sandboxes is mapping
+          - workstation_config.sandboxes | length > 0
+        fail_msg: >-
+          Configure at least one sandbox under `sandboxes` in
+          {{ sandbox_config_file }}.
+      become: false
+
+    - name: Convert the configured sandboxes to a list
       ansible.builtin.set_fact:
-        sandbox_account_map: "{{ sandbox_account_map_command.stdout | from_yaml }}"
-      no_log: true
+        sandbox_profile_configs: "{{ workstation_config.sandboxes | dict2items(key_name='profile', value_name='settings') }}"
+      become: false
 
-    - name: Validate the sandbox account map
+    - name: Validate each sandbox configuration
       ansible.builtin.assert:
         that:
-          - sandbox_account_map is mapping
-          - sandbox_account_map | length > 0
-        fail_msg: >-
-          The 1Password field parsed as {{ sandbox_account_map | type_debug }},
-          not a non-empty YAML mapping. Ensure the field contains plain YAML text.
-
-    - name: Validate sandbox account and prompt-color mappings
-      ansible.builtin.assert:
-        that:
-          - item.profile in sandbox_account_map
-          - sandbox_account_map[item.profile] is mapping
-          - sandbox_account_map[item.profile].account | default('') | string | length > 0
+          - item.profile is match('^[a-zA-Z0-9][a-zA-Z0-9_-]*$')
+          - item.profile != 'reaper'
+          - item.settings is mapping
+          - (item.settings.user | default(item.profile) | string) is match('^[a-zA-Z_][a-zA-Z0-9_-]*$')
+          - (item.settings.group | default(item.settings.user | default(item.profile)) | string) is match('^[a-zA-Z_][a-zA-Z0-9_-]*$')
+          - (item.settings.uid | default('') | string | length == 0) or ((item.settings.uid | string is match('^[0-9]+$')) and (item.settings.uid | int) >= 501)
           - >-
-            (sandbox_account_map[item.profile].prompt_color | default('') | lower)
-            is match('^(#[0-9a-f]{6}|(bright-)?(black|red|green|yellow|blue|purple|magenta|cyan|white))$')
+            (item.settings.gid | default('') | string | length == 0)
+            or ((item.settings.gid | string is match('^[0-9]+$')) and (item.settings.gid | int) >= 1000)
+          - (item.settings.color | default('cyan') | lower) is match('^(#[0-9a-f]{6}|(bright-)?(black|red|green|yellow|blue|purple|magenta|cyan|white))$')
         fail_msg: >-
-          Each configured profile needs an account and a Starship prompt_color
-          (an ANSI color name or a six-digit hex value such as #58a6ff).
-      loop: "{{ sandbox_profiles }}"
+          Sandbox {{ item.profile }} must have valid user/group names, optional
+          uid >= 501, gid >= 1000, and a Starship color (ANSI name or #RRGGBB).
+      loop: "{{ sandbox_profile_configs }}"
       loop_control:
         label: "{{ item.profile }}"
-      no_log: true
+      become: false
 
-    - name: Resolve local macOS accounts and prompt colors for sandbox profiles
+    - name: Build the configured sandbox records
       ansible.builtin.set_fact:
         sandbox_all_users: >-
-          {{ sandbox_all_users | default([]) +
-             [item | combine({
-               'account': sandbox_account_map[item.profile].account,
-               'prompt_color': sandbox_account_map[item.profile].prompt_color | lower
-             })] }}
-      loop: "{{ sandbox_profiles }}"
+          {{ sandbox_all_users | default([]) + [{
+            'profile': item.profile,
+            'account': item.settings.user | default(item.profile),
+            'group': item.settings.group | default(item.settings.user | default(item.profile)),
+            'uid': item.settings.uid | default('') | string,
+            'gid': item.settings.gid | default('') | string,
+            'prompt_color': item.settings.color | default('cyan') | lower,
+            'public_port': 4101 + ((sandbox_idx | int) * 2),
+            'internal_port': 4102 + ((sandbox_idx | int) * 2)
+          }] }}
+      loop: "{{ sandbox_profile_configs }}"
       loop_control:
+        index_var: sandbox_idx
         label: "{{ item.profile }}"
-      no_log: true
+      become: false
 
-    - name: Reject account mappings for unknown sandbox profiles
+    - name: Reject duplicate sandbox accounts, groups, or configured IDs
       ansible.builtin.assert:
-        that: >-
-          sandbox_account_map.keys()
-          | difference(sandbox_profiles | map(attribute='profile') | list)
-          | length == 0
-        fail_msg: "sandbox_account_map contains a key that is not a configured profile"
+        that:
+          - sandbox_all_users | map(attribute='account') | list | unique | length == sandbox_all_users | length
+          - sandbox_all_users | map(attribute='group') | list | unique | length == sandbox_all_users | length
+          - >-
+            sandbox_all_users | map(attribute='uid') | reject('equalto', '') | list | unique | length
+            == sandbox_all_users | map(attribute='uid') | reject('equalto', '') | list | length
+          - >-
+            sandbox_all_users | map(attribute='gid') | reject('equalto', '') | list | unique | length
+            == sandbox_all_users | map(attribute='gid') | reject('equalto', '') | list | length
+        fail_msg: "Sandbox account names, group names, and non-empty uid/gid values must be unique."
+      become: false
 
-    - name: Reject duplicate local macOS account names
+    - name: Reject unknown sandbox names
       ansible.builtin.assert:
-        that: >-
-          sandbox_all_users | map(attribute='account') | list | unique | length
-          == sandbox_all_users | length
-        fail_msg: "each sandbox profile must resolve to a unique macOS account"
+        that: "sandbox_profile | length == 0 or sandbox_profile in (sandbox_all_users | map(attribute='profile') | list)"
+        fail_msg: "unknown sandbox '{{ sandbox_profile }}' (configure it under sandboxes in {{ sandbox_config_file }})"
+      become: false
 
-    - name: Reject unknown sandbox profile names
-      ansible.builtin.assert:
-        that: "sandbox_profile | length == 0 or sandbox_profile in (sandbox_profiles | map(attribute='profile') | list)"
-        fail_msg: "unknown sandbox profile '{{ sandbox_profile }}' (expected one of: {{ sandbox_profiles | map(attribute='profile') | join(', ') }})"
-
-    - name: Filter the user list when a single sandbox profile is requested
+    - name: Filter the user list when a single sandbox is requested
       ansible.builtin.set_fact:
         sandbox_users: "{{ sandbox_all_users | selectattr('profile', 'equalto', sandbox_profile) | list }}"
       when: sandbox_profile | length > 0
-    - name: Use all resolved sandbox profiles when no single profile is requested
+      become: false
+
+    - name: Use all configured sandboxes when no single one is requested
       ansible.builtin.set_fact:
         sandbox_users: "{{ sandbox_all_users }}"
       when: sandbox_profile | length == 0
+      become: false
+
+    - name: Check the optional sandbox context directory
+      ansible.builtin.stat:
+        path: "{{ sandbox_context_dir }}"
+      register: sandbox_context_directory_check
+      when: sandbox_context_dir is defined and sandbox_context_dir | length > 0
+      become: false
+
+    - name: Validate the optional sandbox context directory
+      ansible.builtin.assert:
+        that:
+          - sandbox_context_directory_check.stat.exists
+          - sandbox_context_directory_check.stat.isdir
+        fail_msg: "sandbox_context_dir must be a directory: {{ sandbox_context_dir }}"
+      when: sandbox_context_dir is defined and sandbox_context_dir | length > 0
+      become: false
+
+    - name: Check for a shared sandbox USER.md override
+      ansible.builtin.stat:
+        path: "{{ sandbox_context_dir }}/USER.md"
+      register: sandbox_context_shared_user_check
+      when: sandbox_context_dir is defined and sandbox_context_dir | length > 0
+      become: false
+
+    - name: Check each selected sandbox AGENTS.md override
+      ansible.builtin.stat:
+        path: "{{ sandbox_context_dir }}/{{ item.profile }}/AGENTS.md"
+      loop: "{{ sandbox_users }}"
+      loop_control:
+        label: "{{ item.profile }}"
+      register: sandbox_context_agents_check
+      when: sandbox_context_dir is defined and sandbox_context_dir | length > 0
+      become: false
+
+    - name: Check each selected sandbox USERS.md override
+      ansible.builtin.stat:
+        path: "{{ sandbox_context_dir }}/{{ item.profile }}/USERS.md"
+      loop: "{{ sandbox_users }}"
+      loop_control:
+        label: "{{ item.profile }}"
+      register: sandbox_context_users_check
+      when: sandbox_context_dir is defined and sandbox_context_dir | length > 0
+      become: false
   roles:
     - role: sandbox_users
     - role: opencode_agents

@@ -1,5 +1,11 @@
 # Configuration for optional guhcampos dotfiles features.
-sandboxes: {}
+sandboxes:
+  alfa:
+    user: alfa
+    group: alfa
+    uid: ""  # empty lets macOS choose an unused uid
+    gid: ""  # empty lets the setup choose an unused gid
+    color: cyan
 
 skills:
   # Category names and skill directory names disabled on this machine.

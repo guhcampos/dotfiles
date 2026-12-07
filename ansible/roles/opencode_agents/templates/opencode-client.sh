@@ -15,22 +15,19 @@ set -u
 
 selector="${1:?usage: opencode-client <profile-or-account>}"
 account=""
+group=""
 port=""
 
-
-# Also accept the mapped local macOS account name.
-if [ -z "${account}" ]; then
-    case "${selector}" in
+case "${selector}" in
 {% for u in sandbox_users %}
-        "{{ u.account }}") account="{{ u.account }}"; port={{ u.public_port }} ;;
+    "{{ u.profile }}"|"{{ u.account }}") account="{{ u.account }}"; group="{{ u.group }}"; port={{ u.public_port }} ;;
 {% endfor %}
-        *) echo "workstation: unknown sandbox profile or account ${selector}" >&2; exit 1 ;;
-    esac
-fi
+    *) echo "workstation: unknown sandbox or account ${selector}" >&2; exit 1 ;;
+esac
 
 password_file="/Users/${account}/.config/opencode/agent-password"
 if [ ! -r "${password_file}" ]; then
-    echo "workstation: cannot read ${password_file} (are you in the group ${account}?)" >&2
+    echo "workstation: cannot read ${password_file} (are you in the group ${group}?)" >&2
     exit 1
 fi
 

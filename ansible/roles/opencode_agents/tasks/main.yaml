@@ -33,7 +33,7 @@
     path: /Users/{{ item.account }}/.local/state
     state: directory
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0750"
   loop: "{{ sandbox_users }}"
   loop_control:
@@ -52,7 +52,7 @@
     content: "{{ lookup('ansible.builtin.password', '/dev/null chars=ascii_letters,digits length=43') }}\n"
     dest: /Users/{{ item.account }}/.config/opencode/agent-password
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0440"
   loop: "{{ sandbox_users }}"
   loop_control:
@@ -96,6 +96,39 @@
     - /usr/local/libexec/workstation/opencode-connection-shim
     - /usr/local/libexec/workstation/opencode-idle-reaper
     - /usr/local/libexec/workstation/opencode-client
+
+- name: Find existing sandbox listener daemons
+  ansible.builtin.find:
+    paths: /Library/LaunchDaemons
+    patterns: workstation.opencode.*.plist
+    file_type: file
+  register: opencode_agents_existing_listeners
+
+- name: Unload obsolete sandbox listener daemons
+  ansible.builtin.command:
+    argv:
+      - launchctl
+      - bootout
+      - "system/workstation.opencode.{{ (item.path | basename).split('.')[2] }}"
+  loop: "{{ opencode_agents_existing_listeners.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  when:
+    - item.path | basename != 'workstation.opencode.reaper.plist'
+    - (item.path | basename).split('.')[2] not in (sandbox_all_users | map(attribute='profile') | list)
+  failed_when: false
+  changed_when: false
+
+- name: Remove obsolete sandbox listener plist files
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ opencode_agents_existing_listeners.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  when:
+    - item.path | basename != 'workstation.opencode.reaper.plist'
+    - (item.path | basename).split('.')[2] not in (sandbox_all_users | map(attribute='profile') | list)
 
 - name: Install the launchd listener for each sandbox agent
   ansible.builtin.template:

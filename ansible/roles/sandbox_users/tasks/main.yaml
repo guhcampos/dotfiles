@@ -19,43 +19,72 @@
   # full record read on purpose: a keyed read of a stub group (record exists
   # but has no PrimaryGroupID) returns rc 0, which would be mistaken for a
   # healthy group with a parsed gid of 0
-  ansible.builtin.command: dscl . -read /Groups/{{ item.account }}
+  ansible.builtin.command: dscl . -read /Groups/{{ item.group }}
   register: sandbox_users_group_check
   failed_when: false
   changed_when: false
   loop: "{{ sandbox_users }}"
 
+- name: Reject configured group ids already assigned to another group
+  ansible.builtin.assert:
+    that: >-
+      item.gid | length == 0
+      or item.gid | int not in (sandbox_users_group_ids.stdout_lines | map('int') | list)
+      or (
+        sandbox_users_group_check.results[gid_idx].rc == 0
+        and ('PrimaryGroupID: ' ~ item.gid) in sandbox_users_group_check.results[gid_idx].stdout
+      )
+    fail_msg: "Configured gid {{ item.gid }} for group {{ item.group }} is already in use."
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    index_var: gid_idx
+    label: "{{ item.group }}"
+  when: item.gid | length > 0
+
 - name: Compute the primary group id for each sandbox group
   ansible.builtin.set_fact:
     sandbox_users_gids: >-
-      {%- set ns = namespace(gids={}, used=(sandbox_users_group_ids.stdout_lines | map('int') | list)) -%}
+      {%- set configured_gids = sandbox_users | map(attribute='gid') | reject('equalto', '') | map('int') | list -%}
+      {%- set used_gids = sandbox_users_group_ids.stdout_lines | map('int') | list + configured_gids -%}
+      {%- set ns = namespace(gids={}, used=used_gids) -%}
       {%- for user, check in (sandbox_users | zip(sandbox_users_group_check.results | list)) -%}
-      {%- if check.rc == 0 and 'PrimaryGroupID:' in check.stdout -%}
-      {%- set _ = ns.gids.update({user.account: check.stdout.split('PrimaryGroupID:')[1].split('\n')[0] | trim | int}) -%}
+      {%- if user.gid | length > 0 -%}
+      {%- set gid = user.gid | int -%}
+      {%- elif check.rc == 0 and 'PrimaryGroupID:' in check.stdout -%}
+      {%- set gid = check.stdout.split('PrimaryGroupID:')[1].split('\n')[0] | trim | int -%}
       {%- else -%}
       {%- set gid = range(1000, 2000) | list | difference(ns.used) | first -%}
-      {%- set _ = ns.gids.update({user.account: gid}) -%}
-      {%- set _ = ns.used.append(gid) -%}
       {%- endif -%}
+      {%- set _ = ns.gids.update({user.group: gid}) -%}
+      {%- if gid not in ns.used -%}{%- set _ = ns.used.append(gid) -%}{%- endif -%}
       {%- endfor -%}
       {{ ns.gids }}
 
-- name: Create or heal the sandbox groups (covers stub records without a gid)
+- name: Create or update the sandbox groups
   ansible.builtin.command:
     argv:
       - dscl
       - .
       - -create
-      - /Groups/{{ item.account }}
+      - /Groups/{{ item.group }}
       - PrimaryGroupID
-      - "{{ sandbox_users_gids[item.account] }}"
+      - "{{ sandbox_users_gids[item.group] }}"
   changed_when: true
   loop: "{{ sandbox_users }}"
   loop_control:
     index_var: group_idx
-    label: "{{ item.account }}"
-  when:
-    - sandbox_users_group_check.results[group_idx].rc != 0 or 'PrimaryGroupID:' not in sandbox_users_group_check.results[group_idx].stdout
+    label: "{{ item.group }}"
+  when: >-
+    sandbox_users_group_check.results[group_idx].rc != 0
+    or ('PrimaryGroupID: ' ~ sandbox_users_gids[item.group]) not in sandbox_users_group_check.results[group_idx].stdout
+
+- name: List the primary user ids already in use
+  ansible.builtin.shell: >-
+    set -o pipefail && dscl . -list /Users UniqueID | awk '{print $NF}'
+  args:
+    executable: /bin/bash
+  register: sandbox_users_user_ids
+  changed_when: false
 
 - name: Check which sandbox users already exist
   ansible.builtin.command: dscl . -read /Users/{{ item.account }}
@@ -64,28 +93,40 @@
   changed_when: false
   loop: "{{ sandbox_users }}"
 
-- name: Generate a random password for each missing sandbox user
-  ansible.builtin.set_fact:
-    sandbox_users_passwords: >-
-      {{ (sandbox_users_passwords | default({}))
-         | combine({ item.account: lookup('ansible.builtin.password', '/dev/null chars=ascii_letters,digits length=32') }) }}
+- name: Reject configured user ids already assigned to another account
+  ansible.builtin.assert:
+    that: >-
+      item.uid | length == 0
+      or item.uid | int not in (sandbox_users_user_ids.stdout_lines | map('int') | list)
+      or (
+        sandbox_users_user_check.results[uid_idx].rc == 0
+        and ('UniqueID: ' ~ item.uid) in sandbox_users_user_check.results[uid_idx].stdout
+      )
+    fail_msg: "Configured uid {{ item.uid }} for account {{ item.account }} is already in use."
   loop: "{{ sandbox_users }}"
   loop_control:
-    index_var: user_idx
+    index_var: uid_idx
     label: "{{ item.account }}"
-  when: sandbox_users_user_check.results[user_idx].rc != 0
+  when: item.uid | length > 0
 
-- name: Create the missing sandbox users (headless, random password)
+- name: Set configured ids on existing sandbox users
   ansible.builtin.command:
-    argv:
-      - sysadminctl
-      - -addUser
-      - "{{ item.account }}"
-      - -password
-      - "{{ sandbox_users_passwords[item.account] }}"
-      - -home
-      - /Users/{{ item.account }}
+    argv: [dscl, ., -create, "/Users/{{ item.account }}", UniqueID, "{{ item.uid }}"]
   changed_when: true
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    index_var: uid_idx
+    label: "{{ item.account }}"
+  when:
+    - item.uid | length > 0
+    - sandbox_users_user_check.results[uid_idx].rc == 0
+    - "sandbox_users_user_check.results[uid_idx].stdout is not search('UniqueID' ~ ':' ~ ' ' ~ item.uid)"
+
+- name: Generate a random password for each missing sandbox user
+  ansible.builtin.debug:
+    msg: "{{ lookup('ansible.builtin.password', '/dev/null chars=ascii_letters,digits length=32') }}"
+  register: sandbox_users_password_results
+  changed_when: false
   loop: "{{ sandbox_users }}"
   loop_control:
     index_var: user_idx
@@ -93,18 +134,59 @@
   when: sandbox_users_user_check.results[user_idx].rc != 0
   no_log: true
 
+- name: Create missing sandbox users with configured ids first
+  ansible.builtin.command:
+    argv:
+      - sysadminctl
+      - -addUser
+      - "{{ item.account }}"
+      - -password
+      - "{{ sandbox_users_password_results.results[user_idx].msg }}"
+      - -home
+      - /Users/{{ item.account }}
+      - -UID
+      - "{{ item.uid }}"
+  changed_when: true
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    index_var: user_idx
+    label: "{{ item.account }}"
+  when:
+    - sandbox_users_user_check.results[user_idx].rc != 0
+    - item.uid | length > 0
+  no_log: true
+
+- name: Create missing sandbox users with automatically assigned ids
+  ansible.builtin.command:
+    argv:
+      - sysadminctl
+      - -addUser
+      - "{{ item.account }}"
+      - -password
+      - "{{ sandbox_users_password_results.results[user_idx].msg }}"
+      - -home
+      - /Users/{{ item.account }}
+  changed_when: true
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    index_var: user_idx
+    label: "{{ item.account }}"
+  when:
+    - sandbox_users_user_check.results[user_idx].rc != 0
+    - item.uid | length == 0
+  no_log: true
+
 - name: Report the sandbox user passwords (store them in 1Password)
   ansible.builtin.debug:
     msg: >-
       sandbox user {{ item.item.account }} was created with password
-      {{ sandbox_users_passwords[item.item.account] }} - store it in 1Password now,
+      {{ sandbox_users_password_results.results[password_idx].msg }} - store it in 1Password now,
       it will NOT be shown again.
   loop: "{{ sandbox_users_user_check.results }}"
   loop_control:
+    index_var: password_idx
     label: "{{ item.item.account }}"
-  when:
-    - item.rc != 0
-    - sandbox_users_passwords is defined
+  when: item.rc != 0
 
 - name: Read the sandbox user records
   ansible.builtin.command:
@@ -117,17 +199,25 @@
       - RealName
       - IsHidden
       - PrimaryGroupID
+      - UniqueID
   register: sandbox_users_user_records
   changed_when: false
   loop: "{{ sandbox_users }}"
   loop_control:
     label: "{{ item.account }}"
 
-- name: Normalize the record output
-  # dscl wraps long attribute values onto continuation lines (e.g. RealName
-  # prints its value on the next line), which breaks substring matching
-  ansible.builtin.set_fact:
-    sandbox_users_user_records_stdout: "{{ sandbox_users_user_records.results | map(attribute='stdout') | map('replace', '\n ', ' ') | list }}"
+
+- name: Set the configured sandbox user id
+  ansible.builtin.command:
+    argv: [dscl, ., -create, "/Users/{{ item.account }}", UniqueID, "{{ item.uid }}"]
+  changed_when: true
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    index_var: uid_idx
+    label: "{{ item.account }}"
+  when:
+    - item.uid | length > 0
+    - "sandbox_users_user_records.results[uid_idx].stdout is not search('UniqueID' ~ ':' ~ ' ' ~ item.uid)"
 
 - name: Fix the sandbox user login shell
   ansible.builtin.command:
@@ -137,7 +227,7 @@
   loop_control:
     index_var: user_idx
     label: "{{ item.account }}"
-  when: "sandbox_users_user_records_stdout[user_idx] is not search('UserShell: /bin/bash')"
+  when: "sandbox_users_user_records.results[user_idx].stdout is not search('UserShell' ~ ':' ~ ' /bin/bash')"
 
 - name: Fix the sandbox user real name
   ansible.builtin.command:
@@ -147,7 +237,7 @@
   loop_control:
     index_var: user_idx
     label: "{{ item.account }}"
-  when: "sandbox_users_user_records_stdout[user_idx] is not search('RealName: Workspace sandbox - ' ~ item.profile)"
+  when: "sandbox_users_user_records.results[user_idx].stdout is not search('RealName' ~ ':' ~ ' Workspace sandbox - ' ~ item.profile)"
 
 - name: Hide the sandbox users at the login window
   ansible.builtin.command:
@@ -157,17 +247,17 @@
   loop_control:
     index_var: user_idx
     label: "{{ item.account }}"
-  when: "sandbox_users_user_records_stdout[user_idx] is not search('IsHidden: 1')"
+  when: "sandbox_users_user_records.results[user_idx].stdout is not search('IsHidden: 1')"
 
 - name: Point the sandbox user primary group at the dedicated group
   ansible.builtin.command:
-    argv: [dscl, ., -create, "/Users/{{ item.account }}", PrimaryGroupID, "{{ sandbox_users_gids[item.account] }}"]
+    argv: [dscl, ., -create, "/Users/{{ item.account }}", PrimaryGroupID, "{{ sandbox_users_gids[item.group] }}"]
   changed_when: true
   loop: "{{ sandbox_users }}"
   loop_control:
     index_var: user_idx
     label: "{{ item.account }}"
-  when: "sandbox_users_user_records_stdout[user_idx] is not search('PrimaryGroupID: ' ~ sandbox_users_gids[item.account])"
+  when: "sandbox_users_user_records.results[user_idx].stdout is not search('PrimaryGroupID' ~ ':' ~ ' ' ~ sandbox_users_gids[item.group])"
 
 - name: Check which sandbox homes already exist
   ansible.builtin.stat:
@@ -193,7 +283,7 @@
     argv:
       - chown
       - -R
-      - "{{ item.account }}:{{ item.account }}"
+      - "{{ item.account }}:{{ item.group }}"
       - "/Users/{{ item.account }}"
   register: sandbox_users_home_chown
   changed_when: true
@@ -203,7 +293,11 @@
     label: "{{ item.account }}"
   when: >-
     (not sandbox_users_home_check.results[home_idx].stat.exists)
-    or (sandbox_users_home_check.results[home_idx].stat.gid | default(0)) != (sandbox_users_gids[item.account])
+    or (sandbox_users_home_check.results[home_idx].stat.gid | default(0)) != (sandbox_users_gids[item.group])
+    or (
+      item.uid | length > 0 and
+      (sandbox_users_home_check.results[home_idx].stat.uid | default(0)) != (item.uid | int)
+    )
   failed_when: >-
     sandbox_users_home_chown.rc != 0 and
     (
@@ -218,7 +312,7 @@
     path: /Users/{{ item.account }}
     state: directory
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "2770"
   loop: "{{ sandbox_users }}"
   loop_control:
@@ -279,7 +373,7 @@
     src: _envrc
     dest: /Users/{{ item.account }}/.envrc
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0644"
     force: false
   loop: "{{ sandbox_users }}"
@@ -304,7 +398,7 @@
     insertbefore: BOF
     create: true
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0644"
   loop: "{{ sandbox_users }}"
   loop_control:
@@ -318,7 +412,7 @@
       # keep this file out of any repo.
     dest: /Users/{{ item.account }}/.env
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0600"
     force: false
   loop: "{{ sandbox_users }}"
@@ -329,7 +423,7 @@
   ansible.builtin.file:
     path: /Users/{{ item.account }}/.env
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0600"
   loop: "{{ sandbox_users }}"
   loop_control:
@@ -391,7 +485,7 @@
     - "sandbox_users_home_acls.results[acl_idx].stdout is search('[0-9]+: ')"
 
 - name: Check sandbox group membership of the primary user
-  ansible.builtin.command: dseditgroup -o checkmember -m {{ primary_user }} {{ item.account }}
+  ansible.builtin.command: dseditgroup -o checkmember -m {{ primary_user }} {{ item.group }}
   register: sandbox_users_group_membership
   failed_when: false
   changed_when: false
@@ -401,7 +495,7 @@
 
 - name: Add the primary user to the sandbox group
   ansible.builtin.command:
-    argv: [dseditgroup, -o, edit, -a, "{{ primary_user }}", -t, user, "{{ item.account }}"]
+    argv: [dseditgroup, -o, edit, -a, "{{ primary_user }}", -t, user, "{{ item.group }}"]
   changed_when: true
   loop: "{{ sandbox_users }}"
   loop_control:
@@ -449,7 +543,7 @@
       fi
     dest: /Users/{{ item.account }}/.bashrc
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0644"
   loop: "{{ sandbox_users }}"
   loop_control:
@@ -467,7 +561,7 @@
       source "${HOME}/.bashrc"
     dest: /Users/{{ item.account }}/.bash_profile
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0644"
   loop: "{{ sandbox_users }}"
   loop_control:
@@ -478,7 +572,7 @@
     path: /Users/{{ entry.0.account }}/{{ entry.1.path }}
     state: directory
     owner: "{{ entry.0.account }}"
-    group: "{{ entry.0.account }}"
+    group: "{{ entry.0.group }}"
     mode: "{{ entry.1.mode }}"
   vars:
     sandbox_user_dirs:
@@ -498,7 +592,7 @@
     src: starship.toml.j2
     dest: /Users/{{ item.account }}/.config/workstation/starship.toml
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0644"
   loop: "{{ sandbox_users }}"
   loop_control:
@@ -519,7 +613,7 @@
     src: gitconfig
     dest: /Users/{{ item.account }}/.gitconfig
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0644"
   loop: "{{ sandbox_users }}"
   loop_control:
@@ -534,7 +628,7 @@
       #     email = ...
     dest: /Users/{{ item.account }}/.gitconfig.local
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0600"
     force: false
   loop: "{{ sandbox_users }}"
@@ -545,8 +639,104 @@
   ansible.builtin.file:
     path: /Users/{{ item.account }}/.gitconfig.local
     owner: "{{ item.account }}"
-    group: "{{ item.account }}"
+    group: "{{ item.group }}"
     mode: "0600"
   loop: "{{ sandbox_users }}"
   loop_control:
     label: "{{ item.account }}"
+
+- name: Install the generic sandbox agent instructions
+  ansible.builtin.copy:
+    src: AGENTS.md
+    dest: /Users/{{ item.account }}/AGENTS.md
+    owner: "{{ item.account }}"
+    group: "{{ item.group }}"
+    mode: "0644"
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    label: "{{ item.profile }}"
+
+- name: Install the generic sandbox user context
+  ansible.builtin.copy:
+    src: USERS.md
+    dest: /Users/{{ item.account }}/USERS.md
+    owner: "{{ item.account }}"
+    group: "{{ item.group }}"
+    mode: "0644"
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    label: "{{ item.profile }}"
+
+- name: Install a USER.md compatibility copy of the generic context
+  ansible.builtin.copy:
+    src: USERS.md
+    dest: /Users/{{ item.account }}/USER.md
+    owner: "{{ item.account }}"
+    group: "{{ item.group }}"
+    mode: "0644"
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    label: "{{ item.profile }}"
+
+- name: Override sandbox user context with the shared workstation USER.md
+  ansible.builtin.copy:
+    src: "{{ sandbox_context_dir }}/USER.md"
+    dest: "/Users/{{ item.0.account }}/{{ item.1 }}"
+    owner: "{{ item.0.account }}"
+    group: "{{ item.0.group }}"
+    mode: "0644"
+  loop: "{{ sandbox_users | product(['USER.md', 'USERS.md']) | list }}"
+  loop_control:
+    label: "{{ item.0.profile }}/{{ item.1 }}"
+  when:
+    - sandbox_context_dir is defined
+    - sandbox_context_dir | length > 0
+    - sandbox_context_shared_user_check.stat.exists
+
+- name: Override sandbox agent instructions with per-sandbox workstation files
+  ansible.builtin.copy:
+    src: "{{ sandbox_context_dir }}/{{ item.profile }}/AGENTS.md"
+    dest: /Users/{{ item.account }}/AGENTS.md
+    owner: "{{ item.account }}"
+    group: "{{ item.group }}"
+    mode: "0644"
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    index_var: context_idx
+    label: "{{ item.profile }}"
+  when:
+    - sandbox_context_dir is defined
+    - sandbox_context_dir | length > 0
+    - sandbox_context_agents_check.results[context_idx].stat.exists
+
+- name: Override sandbox USERS.md with per-sandbox workstation files
+  ansible.builtin.copy:
+    src: "{{ sandbox_context_dir }}/{{ item.profile }}/USERS.md"
+    dest: /Users/{{ item.account }}/USERS.md
+    owner: "{{ item.account }}"
+    group: "{{ item.group }}"
+    mode: "0644"
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    index_var: context_idx
+    label: "{{ item.profile }}"
+  when:
+    - sandbox_context_dir is defined
+    - sandbox_context_dir | length > 0
+    - sandbox_context_users_check.results[context_idx].stat.exists
+
+- name: Install a USER.md compatibility copy of per-sandbox USERS.md
+  ansible.builtin.copy:
+    src: "{{ sandbox_context_dir }}/{{ item.profile }}/USERS.md"
+    dest: /Users/{{ item.account }}/USER.md
+    owner: "{{ item.account }}"
+    group: "{{ item.group }}"
+    mode: "0644"
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    index_var: context_idx
+    label: "{{ item.profile }}"
+  when:
+    - sandbox_context_dir is defined
+    - sandbox_context_dir | length > 0
+    - sandbox_context_users_check.results[context_idx].stat.exists

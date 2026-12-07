@@ -125,7 +125,7 @@ All errors are simply ignored and logged into a file named after the current dat
 
 ## CONFIGURATION
 
-Some features require a bit of configuration, and a `config.yaml` will have been created under `${XDG_CONFIG_HOME}/guhcampos/config.yaml` if it dit not exist. The file should contain the necessary documentation to edit it, but here goes a sample:
+Some features require a bit of configuration, and a `config.yaml` will have been created under `${XDG_CONFIG_HOME}/guhcampos/config.yaml` if it did not exist. When the `WORKSTATION_CONFIG` variable points at an existing file (the workstation workspace does this), it is linked there instead and an existing file is backed up first. The file should contain the necessary documentation to edit it, but here goes a sample:
 
 ```yaml
 sandboxes: # configurations for the "Workspace Sandboxes" feature
