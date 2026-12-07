@@ -410,11 +410,28 @@
       #!/bin/bash
       # per-profile environment variables sourced by .envrc and opencode.
       # keep this file out of any repo.
+
+      # group-writable files so the primary user can edit the sandbox's work
+      umask 002
     dest: /Users/{{ item.account }}/.env
     owner: "{{ item.account }}"
     group: "{{ item.group }}"
     mode: "0600"
     force: false
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    label: "{{ item.account }}"
+
+- name: Ensure the sandbox umask in the .env files
+  # the create task above uses force: false, so existing .env files never see
+  # the seed content; enforce the managed umask line on every run instead
+  ansible.builtin.lineinfile:
+    path: /Users/{{ item.account }}/.env
+    line: "umask 002"
+    create: false
+    owner: "{{ item.account }}"
+    group: "{{ item.group }}"
+    mode: "0600"
   loop: "{{ sandbox_users }}"
   loop_control:
     label: "{{ item.account }}"
