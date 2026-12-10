@@ -54,13 +54,6 @@ hc_ping() {
   "${curl_args[@]}" "$HEALTHCHECK_URL$endpoint" || true
 }
 
-# EXIT trap set after the lock directory is acquired; releases the lock.
-cleanup() {
-  local status="$?"
-  rmdir "$LOCK_DIR" 2>/dev/null || true
-  exit "$status"
-}
-
 log_error() {
   local message="$1"
   guh_log "$message" | tee -a "$ERROR_LOG" >&2
@@ -112,9 +105,6 @@ SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd -P)"
 DOTFILES_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 TASK_DIR="$SCRIPT_DIR/workstation-maintenance-tasks"
 STATE_DIR="${HOME}/.local/state/workstation-maintenance"
-LOG_FILE="$STATE_DIR/run.log"
-LAST_SUCCESS_FILE="$STATE_DIR/last-success"
-LOCK_DIR="$STATE_DIR/.lock"
 PENDING_UPDATES_FILE="$STATE_DIR/pending-updates"
 CONFIG_FILE="${WORKSTATION_CONFIG_FILE:-${XDG_CONFIG_HOME:-${HOME}/.config}/guhcampos/config.yaml}"
 ERROR_LOG="$STATE_DIR/error.log"
@@ -122,7 +112,6 @@ ERROR_LOG="$STATE_DIR/error.log"
 _resolve_healthcheck_url
 
 mkdir -p "$STATE_DIR"
-exec >>"$LOG_FILE" 2>&1
 
 # The error log holds only the latest execution - this is by design
 : >"$ERROR_LOG"
@@ -162,32 +151,12 @@ homebrew-upgrade | git-repo-maintenance)
   ;;
 esac
 
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  guh_log 'another maintenance run is already in progress; skipping'
-  hc_ping
-  exit 0
-fi
-trap cleanup EXIT
-
-TODAY="$(date '+%Y-%m-%d')"
-if [[ "$REQUESTED_TASK" == all ]] && [[ -r "$LAST_SUCCESS_FILE" ]] &&
-  [[ "$(cat "$LAST_SUCCESS_FILE")" == "$TODAY" ]]; then
-  guh_log 'already completed successfully today; skipping'
-  hc_ping
-  exit 0
-fi
-
 FAILURES=0
 for task in "${TASKS[@]}"; do
   if ! run_task "$task"; then
     FAILURES=1
   fi
 done
-
-if ((FAILURES == 0)) && [[ "$REQUESTED_TASK" == all ]]; then
-  printf '%s\n' "$TODAY" >"$LAST_SUCCESS_FILE.tmp"
-  mv "$LAST_SUCCESS_FILE.tmp" "$LAST_SUCCESS_FILE"
-fi
 
 if ((FAILURES != 0)); then
   guh_log "workstation maintenance completed with errors; see $ERROR_LOG"

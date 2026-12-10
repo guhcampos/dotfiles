@@ -10,7 +10,7 @@
   <array>
     <string>/bin/sh</string>
     <string>-c</string>
-    <string>exec "$HOME/.local/bin/workstation-maintenance"</string>
+    <string>mkdir -p "$HOME/.local/state/workstation-maintenance" &amp;&amp; exec "$HOME/.local/bin/workstation-maintenance" &gt;&gt; "$HOME/.local/state/workstation-maintenance/run.log" 2&gt;&amp;1</string>
   </array>
 
   <key>RunAtLoad</key>
