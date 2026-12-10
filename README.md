@@ -98,6 +98,14 @@ workstation-maintenance all
 workstation-maintenance homebrew-upgrade
 ```
 
+#### HEALTHCHECK
+
+When a [healthchecks.io](https://healthchecks.io) ping URL is configured, every execution reports its status to it: `/start` when the run begins, `/fail` when it exits with errors, and the bare URL when it completes successfully. Pings fail silently, and when no URL is configured the script behaves exactly the same without pinging anything.
+
+The URL is read from `maintenance.healthchecks.url` in the configuration file (see [CONFIGURATION](#configuration)), which keeps it out of this public repository and automatically available to the `launchd` agent. It may also be provided via the `WORKSTATION_HEALTHCHECK_URL` environment variable, which wins over the configured value.
+
+When the `homebrew-upgrade` task finds pending updates for casks that self-update (`auto_updates`), which it deliberately skips upgrading (see [TASKS](#tasks)), that list is sent as the ping body, so it shows up alongside the run status in the healthchecks.io dashboard.
+
 #### TASKS
 
 Each task is an individual script that may be executed independently if desired.
@@ -105,6 +113,8 @@ Each task is an individual script that may be executed independently if desired.
 ##### `homebrew-upgrade`
 
 This simple task simply ensures all my applications installed with [`brew`](https://brew.sh) are up-to-date, including `brew` itself, and records the current state to [`Brewfile`](./Brewfile)
+
+Casks that self-update (`auto_updates`) are deliberately left out of `brew upgrade`: they can require interactive `sudo` prompts that a `launchd` execution cannot provide, and they keep themselves current when their apps launch anyway. Pending ones are recorded to `~/.local/state/workstation-maintenance/pending-updates` and reported through the [HEALTHCHECK](#healthcheck) ping body.
 
 ##### `git-repo-maintenance`
 
@@ -121,7 +131,7 @@ This task searches a list of folders for direct child folders which are `git` re
 
 #### ERROR HANDLING
 
-All errors are simply ignored and logged into a file named after the current date: `YYYY-MM-DD-errors.log` on my Desktop, so I can take a look a them at my own convenience.
+All errors are simply ignored and logged into `~/.local/state/workstation-maintenance/error.log`, which is overwritten on every execution: it always reflects the latest run. Since every execution also reports its status to [HEALTHCHECK](#healthcheck), the alert there is what triggers taking a look at the log, not the log itself.
 
 ## CONFIGURATION
 
@@ -142,6 +152,8 @@ skills: # configuration for the "Local Agent Skills" feature
   disabled-skills: []     # prevent installing a list of individual skills
 
 maintenance: # configuration for the "Workstation Maintenance" feature
+    healthchecks: # optional healthchecks.io ping reporting for every execution
+        url: "" # healthchecks.io ping URL, e.g. https://hc-ping.com/<uuid> - leave empty to disable
     git-repo-maintenance: # configuration for the `git-repo-maintenance` task
         repository_roots: # root directories to search for git repositories to keep in-sync
           - /Some/Repository/Root # all git repositories in this folder will be synced by the task

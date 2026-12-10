@@ -13,6 +13,12 @@ skills:
   disabled-skills: []
 
 maintenance:
+  healthchecks:
+    # healthchecks.io ping URL used by workstation-maintenance to report every
+    # execution. Leave unset to skip pings entirely. May also be provided via
+    # the WORKSTATION_HEALTHCHECK_URL environment variable, which wins over
+    # this value.
+    # url: https://hc-ping.com/<uuid>
   git-repo-maintenance:
     # Each root contains direct child directories that are Git repositories.
     repository_roots: []

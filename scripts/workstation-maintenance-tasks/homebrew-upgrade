@@ -32,7 +32,20 @@ guh_log 'running brew update'
 "$brew" update
 
 guh_log 'running brew upgrade'
-"$brew" upgrade
+# Casks that self-update (auto_updates) may require sudo prompts unavailable
+# under launchd; skip them and surface the pending ones via the healthcheck
+# ping body instead.
+HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1 "$brew" upgrade
+
+guh_log 'checking for pending auto-updating casks'
+state_dir="${HOME}/.local/state/workstation-maintenance"
+pending_updates_file="$state_dir/pending-updates"
+mkdir -p "$state_dir"
+if pending="$($brew outdated --cask --greedy)" && [[ -n "$pending" ]]; then
+  printf '%s\n' "$pending" >"$pending_updates_file"
+else
+  rm -f "$pending_updates_file"
+fi
 
 guh_log "recording installed packages to $dotfiles_root/Brewfile"
 "$brew" bundle dump --force --file="$dotfiles_root/Brewfile"

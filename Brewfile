@@ -117,8 +117,6 @@ brew "norwoodj/tap/helm-docs", trusted: true
 cask "1password"
 # Command-line interface for 1Password
 cask "1password-cli"
-# Tool to flash OS images to SD cards & USB drives
-cask "balenaetcher"
 # Display management tool
 cask "betterdisplay"
 # Web browser focusing on privacy
@@ -133,6 +131,8 @@ cask "dropbox"
 cask "element"
 # Assign keys, and then decorate and label them
 cask "elgato-stream-deck"
+# Tool to flash OS images to SD cards & USB drives
+cask "etcher"
 # Web browser
 cask "firefox"
 # Narrow monospaced coding typeface with configurable character shapes
@@ -151,8 +151,6 @@ cask "ghostty"
 cask "godot"
 # Client for the Google Drive storage service
 cask "google-drive"
-# Native desktop AI assistant from Google
-cask "google-gemini"
 # Homebrew's official GUI
 cask "homebrew-app"
 # Download manager
@@ -205,5 +203,3 @@ vscode "redhat.vscode-yaml"
 go "golang.org/x/tools/gopls"
 go "istio.io/istio/istioctl/cmd/istioctl"
 go "honnef.co/go/tools/cmd/staticcheck"
-npm "openclaw"
-npm "tailwindcss"
