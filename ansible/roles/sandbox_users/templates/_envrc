@@ -1,8 +1,9 @@
 #!/bin/bash
 ###############################################################################
-# WARNING: the `source_env` line below is managed by
+# WARNING: the `source_env` line below is managed by ansible from
 # https://github.com/guhcampos/dotfiles and re-enforced on every run. Keep it
 # at the top; workspace-specific entries below it are preserved.
 ###############################################################################
 
 source_env .env
+source_env .env.local

@@ -4,11 +4,12 @@
 # Inserts a blank line between shell prompts
 add_newline = true
 
-# [aws]
-# [docker_context]
-# [git_branch]
-# [git_state]
-# [cmd_duration]
-# [directory]
-# [kubernetes]
-# [python]
+[direnv]
+disabled = true
+
+[gcloud]
+disabled = true
+
+[username]
+disabled = false
+show_always = true

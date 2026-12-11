@@ -13,12 +13,18 @@ skills:
   disabled-skills: []
 
 maintenance:
-  healthchecks:
-    # healthchecks.io ping URL used by workstation-maintenance to report every
-    # execution. Leave unset to skip pings entirely. May also be provided via
-    # the WORKSTATION_HEALTHCHECK_URL environment variable, which wins over
-    # this value.
-    # url: https://hc-ping.com/<uuid>
+  # healthchecks.io ping reporting is configured via the
+  # WORKSTATION_MAINTENANCE_HEALTHCHECK_URL environment variable
+  # (optionally in ~/.env)
   git-repo-maintenance:
     # Each root contains direct child directories that are Git repositories.
     repository_roots: []
+
+# Long-term memory (Hindsight) for the sandbox agents. Leave unset to run them
+# without memory. See https://github.com/vectorize-io/hindsight
+# hindsight:
+#   enabled: true
+#   # the api token is provided at provisioning time via the
+#   # HINDSIGHT_API_TOKEN environment variable; the server url defaults to
+#   # Hindsight Cloud and can be set here or overridden with HINDSIGHT_API_URL
+#   # api_url: https://hindsight.example.com
