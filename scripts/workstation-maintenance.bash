@@ -60,13 +60,15 @@ log_error() {
 }
 
 run_task() {
-  local task="$1"
+  local script_path="$1"
+  local task
+  task="$(basename "$script_path")"
   local stdout_file stderr_file status
   stdout_file="$(mktemp "$STATE_DIR/stdout.XXXXXX")"
   stderr_file="$(mktemp "$STATE_DIR/stderr.XXXXXX")"
 
   guh_log "starting task: $task"
-  if /bin/bash "$TASK_DIR/$task" "$CONFIG_FILE" "$DOTFILES_ROOT" \
+  if /bin/bash "$script_path" "$CONFIG_FILE" "$DOTFILES_ROOT" \
     >"$stdout_file" 2>"$stderr_file"; then
     status=0
   else
@@ -111,6 +113,31 @@ ERROR_LOG="$STATE_DIR/error.log"
 
 _resolve_healthcheck_url
 
+# Extra task directories from the workstation config: wrapper repositories
+# can provide their own maintenance tasks without adding them to the module.
+extra_task_dirs=()
+while IFS= read -r extra_task_dir; do
+  [[ -n "$extra_task_dir" ]] || continue
+  extra_task_dirs+=("$extra_task_dir")
+done < <(yq -r '.maintenance.extra_task_dirs // [] | .[]' "$CONFIG_FILE" 2>/dev/null || true)
+
+# Resolves a task name to its script path: built-in tasks first, then the
+# extra task directories.
+find_task() {
+  local task="$1" extra_task_dir
+  if [[ -f "$TASK_DIR/$task" ]]; then
+    printf '%s\n' "$TASK_DIR/$task"
+    return 0
+  fi
+  for extra_task_dir in ${extra_task_dirs[@]+"${extra_task_dirs[@]}"}; do
+    if [[ -f "$extra_task_dir/$task" ]]; then
+      printf '%s\n' "$extra_task_dir/$task"
+      return 0
+    fi
+  done
+  return 1
+}
+
 mkdir -p "$STATE_DIR"
 
 # The error log holds only the latest execution - this is by design
@@ -130,26 +157,31 @@ guh_log 'workstation maintenance started'
 hc_ping /start
 
 if (($# > 1)); then
-  log_error 'usage: workstation-maintenance [all|homebrew-upgrade|git-repo-maintenance]'
+  log_error 'usage: workstation-maintenance [all|task]'
   hc_ping /fail
   exit 2
 fi
 
 REQUESTED_TASK="${1:-all}"
-case "$REQUESTED_TASK" in
-all)
-  TASKS=(homebrew-upgrade git-repo-maintenance)
-  ;;
-homebrew-upgrade | git-repo-maintenance)
-  TASKS=("$REQUESTED_TASK")
-  ;;
-*)
-  log_error "unknown task: $REQUESTED_TASK"
-  log_error 'usage: workstation-maintenance [all|homebrew-upgrade|git-repo-maintenance]'
-  hc_ping /fail
-  exit 2
-  ;;
-esac
+
+if [[ "$REQUESTED_TASK" == 'all' ]]; then
+  TASKS=("$TASK_DIR/homebrew-upgrade" "$TASK_DIR/git-repo-maintenance" "$TASK_DIR/opencode-agents")
+  for extra_task_dir in ${extra_task_dirs[@]+"${extra_task_dirs[@]}"}; do
+    [[ -d "$extra_task_dir" ]] || continue
+    for extra_task_path in "$extra_task_dir"/*; do
+      [[ -f "$extra_task_path" ]] || continue
+      TASKS+=("$extra_task_path")
+    done
+  done
+else
+  if ! requested_task_path="$(find_task "$REQUESTED_TASK")"; then
+    log_error "unknown task: $REQUESTED_TASK"
+    log_error 'usage: workstation-maintenance [all|task]'
+    hc_ping /fail
+    exit 2
+  fi
+  TASKS=("$requested_task_path")
+fi
 
 FAILURES=0
 for task in "${TASKS[@]}"; do

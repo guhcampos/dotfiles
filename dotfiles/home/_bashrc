@@ -26,3 +26,8 @@ fi
 
 export GUHCAMPOS_BASHD
 export XDG_CONFIG_HOME
+
+# Added by LM Studio CLI (lms)
+export PATH="$PATH:/Users/gustavo/.lmstudio/bin"
+# End of LM Studio CLI section
+

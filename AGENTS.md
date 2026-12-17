@@ -13,7 +13,11 @@ inconsistencies.
 
 **Never** make changes to `README.md` - you may **suggest** changes, but not edit it directly.
 
-### 2. Zero Private Information
+### 2. Makefile **is** the interface
+
+All user interaction happens through `make`
+
+### 3. Zero Private Information
 
 This is **public** repository: *best-practices* regarding **public** repositories apply:
 

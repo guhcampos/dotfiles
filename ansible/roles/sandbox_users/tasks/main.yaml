@@ -1,9 +1,9 @@
 ---
-###############################################################################
+################################################################################
 # create headless macOS sandbox users, their dedicated groups, shared access
 # for the primary user and the minimal per-user identity/config scaffolding.
 # everything here is idempotent: re-running converges instead of recreating.
-###############################################################################
+################################################################################
 
 - name: List the primary group ids already in use
   # dscl -list prints "<name><tab><gid>"; keep only the gid column (shell
@@ -413,6 +413,10 @@
 
       # group-writable files so the primary user can edit the sandbox's work
       umask 002
+
+      # open links from agent tools in the GUI session's browser; agents run
+      # headless and have no default browser of their own
+      export BROWSER="open -a Firefox %s"
     dest: /Users/{{ item.account }}/.env
     owner: "{{ item.account }}"
     group: "{{ item.group }}"

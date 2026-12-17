@@ -25,6 +25,8 @@ brew "colima"
 brew "coreutils"
 # Load/unload environment variables based on $PWD
 brew "direnv"
+# Pack, ship and run any application as a lightweight container
+brew "docker"
 # Perl lib for reading and writing EXIF metadata
 brew "exiftool"
 # Command-line tools for fly.io services
@@ -123,8 +125,6 @@ cask "betterdisplay"
 cask "brave-browser"
 # Voice and text chat software
 cask "discord"
-# App to build and share containerised applications and microservices
-cask "docker-desktop"
 # Client for the Dropbox cloud storage service
 cask "dropbox"
 # Matrix collaboration client

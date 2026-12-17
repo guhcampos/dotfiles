@@ -6,6 +6,10 @@ sandboxes:
     uid: ""  # empty lets macOS choose an unused uid
     gid: ""  # empty lets the setup choose an unused gid
     color: cyan
+    # Optional: pin the agent public port (internal port is always
+    # public_port + 1) so client URLs survive sandbox reordering.
+    # Omit to use the positional 4101 + index*2 scheme.
+    public_port: 4101
 
 skills:
   # Category names and skill directory names disabled on this machine.
@@ -19,6 +23,10 @@ maintenance:
   git-repo-maintenance:
     # Each root contains direct child directories that are Git repositories.
     repository_roots: []
+  # Directories with additional maintenance task scripts, provided by
+  # wrapper repositories: every non-hidden file in them runs after the
+  # built-in tasks.
+  extra_task_dirs: []
 
 # Long-term memory (Hindsight) for the sandbox agents. Leave unset to run them
 # without memory. See https://github.com/vectorize-io/hindsight

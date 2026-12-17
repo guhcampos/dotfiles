@@ -1,0 +1,68 @@
+#!/bin/bash
+# Verifies that the on-demand opencode agent launchd listeners are loaded in
+# the system domain.
+#
+# macOS Background Task Management can disallow legacy LaunchDaemons: they
+# load fine right after an ansible deploy (manual bootstrap) but are silently
+# refused at the next boot, leaving client connections refused with no local
+# trace. This task catches that drift: `launchctl print` is passive, so
+# checking never wakes the sandbox servers or spawns shims.
+set -euo pipefail
+
+functions_file="${XDG_CONFIG_HOME:-${HOME}/.config}/bash.d/30_functions.bash"
+# shellcheck disable=SC1090
+source "$functions_file"
+
+if (($# < 1)); then
+  printf 'opencode-agents: expected config path argument\n' >&2
+  exit 2
+fi
+
+config_file="$1"
+if [[ ! -r "$config_file" ]]; then
+  guh_log "configuration file is not readable: $config_file" >&2
+  exit 1
+fi
+
+if ! command -v launchctl >/dev/null 2>&1; then
+  guh_log 'launchctl was not found' >&2
+  exit 1
+fi
+
+profiles="$(ruby -r yaml -e '
+  config = YAML.safe_load(File.read(ARGV.fetch(0))) || {}
+  abort "configuration root must be a YAML mapping" unless config.is_a?(Hash)
+
+  sandboxes = config["sandboxes"] || {}
+  abort "sandboxes must be a YAML mapping" unless sandboxes.is_a?(Hash)
+  sandboxes.each_key { |profile| puts profile }
+' "$config_file")"
+
+if [[ -z "$profiles" ]]; then
+  guh_log 'no sandboxes are configured; skipping'
+  exit 0
+fi
+
+errors=0
+
+check_listener() {
+  local label="$1"
+  # Ports are pinned per sandbox in the workstation config (public_port);
+  # this check intentionally only looks at the launchd job, not the port.
+  if launchctl print "system/${label}" >/dev/null 2>&1; then
+    guh_log "launchd listener ${label} is loaded"
+  else
+    guh_log "launchd listener ${label} is NOT loaded - connections to the agent will be refused" >&2
+    guh_log "this usually means macOS Background Task Management disallowed the legacy daemon: check System Settings > General > Login Items & Extensions, or run 'sudo sfltool dumpbtm' to confirm; re-approve the item (or reset the store with 'sudo sfltool resetbtm'), then 'sudo launchctl bootstrap system /Library/LaunchDaemons/${label}.plist'" >&2
+    errors=1
+  fi
+}
+
+while IFS= read -r profile; do
+  [[ -n "$profile" ]] || continue
+  check_listener "workstation.opencode.${profile}"
+done <<<"$profiles"
+
+check_listener 'workstation.opencode.reaper'
+
+exit "$errors"

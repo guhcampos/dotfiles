@@ -162,3 +162,54 @@
     - Load the reaper daemon
   vars:
     sandbox_users: "{{ sandbox_all_users }}"
+
+###############################################################################
+# verification: a plist in /Library/LaunchDaemons is inert until launchd loads
+# it. macOS Background Task Management can disallow these legacy daemons so
+# they load after a manual bootstrap but are silently refused at the next
+# boot. Fail the deploy loudly instead of leaving dormant listeners behind.
+###############################################################################
+- name: Flush handlers so the listeners are loaded before verification
+  ansible.builtin.meta: flush_handlers
+
+- name: Check that every sandbox listener is loaded in launchd
+  ansible.builtin.command:
+    argv:
+      - launchctl
+      - print
+      - system/workstation.opencode.{{ item.profile }}
+  register: opencode_agents_listener_load_check
+  loop: "{{ sandbox_users }}"
+  loop_control:
+    label: workstation.opencode.{{ item.profile }}
+  changed_when: false
+  failed_when: false
+
+- name: Check that the idle reaper daemon is loaded in launchd
+  ansible.builtin.command:
+    argv:
+      - launchctl
+      - print
+      - system/workstation.opencode.reaper
+  register: opencode_agents_reaper_load_check
+  changed_when: false
+  failed_when: false
+
+- name: Collect listeners that launchd refused to load
+  ansible.builtin.set_fact:
+    opencode_agents_unloaded_listeners: "{{ (opencode_agents_listener_load_check.results + [opencode_agents_reaper_load_check]) | rejectattr('rc', 'equalto', 0) | map(attribute='item.profile', default='reaper') | list }}"
+
+- name: Require every opencode agent listener to be loaded
+  ansible.builtin.assert:
+    that:
+      - opencode_agents_unloaded_listeners | length == 0
+    fail_msg: >-
+      macOS launchd refused to load: {{ opencode_agents_unloaded_listeners | join(', ') }}.
+      This is usually macOS Background Task Management disallowing the legacy
+      daemons after a reboot. Inspect with 'sudo sfltool dumpbtm', re-approve
+      the items under System Settings > General > Login Items & Extensions (or
+      reset the store with 'sudo sfltool resetbtm'), then bootstrap with
+      'sudo launchctl bootstrap system
+      /Library/LaunchDaemons/<label>.plist'.
+    success_msg: >-
+      All opencode agent listeners are loaded in launchd.

@@ -67,9 +67,15 @@
             (item.settings.gid | default('') | string | length == 0)
             or ((item.settings.gid | string is match('^[0-9]+$')) and (item.settings.gid | int) >= 1000)
           - (item.settings.color | default('cyan') | lower) is match('^(#[0-9a-f]{6}|(bright-)?(black|red|green|yellow|blue|purple|magenta|cyan|white))$')
+          - >-
+            (item.settings.public_port | default(4101) | int) >= 1024
+            and (item.settings.public_port | default(4101) | int) <= 65533
+            and ((item.settings.public_port | default(4101) | int) is odd)
         fail_msg: >-
           Sandbox {{ item.profile }} must have valid user/group names, optional
-          uid >= 501, gid >= 1000, and a Starship color (ANSI name or #RRGGBB).
+          uid >= 501, gid >= 1000, a Starship color (ANSI name or #RRGGBB),
+          and, when set, an odd public_port between 1024 and 65533 (the agent
+          internal port is always public_port + 1).
       loop: "{{ sandbox_profile_configs }}"
       loop_control:
         label: "{{ item.profile }}"
@@ -85,8 +91,8 @@
             'uid': item.settings.uid | default('') | string,
             'gid': item.settings.gid | default('') | string,
             'prompt_color': item.settings.color | default('cyan') | lower,
-            'public_port': 4101 + ((sandbox_idx | int) * 2),
-            'internal_port': 4102 + ((sandbox_idx | int) * 2)
+            'public_port': (item.settings.public_port | default(4101 + ((sandbox_idx | int) * 2))) | int,
+            'internal_port': ((item.settings.public_port | default(4101 + ((sandbox_idx | int) * 2))) | int) + 1
           }] }}
       loop: "{{ sandbox_profile_configs }}"
       loop_control:
@@ -105,7 +111,8 @@
           - >-
             sandbox_all_users | map(attribute='gid') | reject('equalto', '') | list | unique | length
             == sandbox_all_users | map(attribute='gid') | reject('equalto', '') | list | length
-        fail_msg: "Sandbox account names, group names, and non-empty uid/gid values must be unique."
+          - sandbox_all_users | map(attribute='public_port') | list | unique | length == sandbox_all_users | length
+        fail_msg: "Sandbox account names, group names, non-empty uid/gid values, and public_port values must be unique."
       become: false
 
     - name: Reject unknown sandbox names

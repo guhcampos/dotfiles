@@ -23,73 +23,53 @@ brew install make
 Then deploy a new workstation from scratch:
 
 ```bash
-make dotfiles
+
+# to provision the default machine configuration:
+make
+
+# there's a help section for our Makefile:
+make help
+
+basic                    bootstrap a new machine with basic settings: dotfiles and shell configuration
+full                     bootstrap a new machine and install managed applications
+full-ai                  bootstrap a new machine, including AI configuration
+ai                       provision AI configuration: skills, `USER.md`, `AGENTS.md`, etc.
+sandboxes                provision all configured sandboxes with ansible
+sandbox                  provision a specific sandbox: `make sandbox potato`
+help                     show available targets
+help-full                show available targets - including private targets
 ```
 
 ## FEATURES
 
-### WORKSPACE SANDBOXES
+### BASIC (`dotfiles`)
 
-My workstation setup employs multiple _Workspace Sandboxes_ : dedicated user accounts for each
-workspace environment I work on: each _sandbox_ gets its own UNIX `user` and `group`, and my own
-user gets added to all groups. Each user's `$HOME` directory and eventual shared directories have
-group-write permissions so I can work on these sandboxes from the outside, but processes executing
-in the sandbox run as their own.
+This is your classic _"just the dotfiles please"_ option. It will just install my collection of
+`dotfiles` in the system at their default locations. This is mostly compliant with `XDG_CONFIG_HOME`.
 
-This is more lightweight than having to maintain dev-containers, as it does not require any software
-to be installed, services to be started or mounts to be configured, and it's sufficient for
-executing an AI agent within the sandboxes with peace of mind that it won't touch anything it's not
-supposed to.
-
- Each `sandbox`  gets a codename, so I can keep this repository public without
- giving away any projects or employers I might be working on at the moment.
-
->[!Note]
-> Codenames use the [NATO Phonetic Alphabet](https://en.wikipedia.org/wiki/NATO_phonetic_alphabet) -
-I know I'm **Brazilian**, but these are the most generic names I could think of, and calling them
-anything else would potentially give hints about the project nature, which we want to avoid.
-
-#### EXAMPLE
-
-Say I've got a new Mac and I'm going to be working on projects `alpha`, `charlie` and `zulo` on that
-machine, I can just do:
+#### USAGE
 
 ```bash
-make sandboxes alpha charlie zulo
+make basic
 ```
 
-and three users will be created on this machine, each with their own `$HOME` directories, dotfiles,
-keychains and completely isolated from each other by filesystem permissions and ACLS. I get write
-access to all their `$HOME` directories, so I can jump into each and work on them with complete
-isolation.
 
-#### AI AGENTS
+### AI WORKSTATION
 
-Each `sandbox` also gets its own AI Agent: an instance of `opencode` that runs as their uid using
-their own credentials - and to which I can connect to from my own shell or using opencode http,
-making it very easy to also do agentic coding with the proper isolation.
+This repository can _optionaly_ deploy a set of AI configuration useful to bootstrap an AI
+workstation or work laptop.
 
-On a mac, the `opencode serve` instance for each `sandbox` is automatically triggered by `launchd`
-when a connection is first attempted. Connections can be initiated with:
-
-for HTTP clients:
+#### USAGE
 
 ```bash
-${HOME}/.local/bin/opencode-client <sandbox>
-```
+make full-ai
+````
 
-for ACP clients:
+This will clone and deploy my [guhcampos-skills](https://github.com/guhcampos/guhcampos-skills):
+a collection of my generally useful Agent Skills, alongside `AGENTS.md` and `USER.md` files in your
+`$HOME` directory.
 
-```bash
-${HOME}/.local/bin/opencode-acp-client <sandbox>
-```
-
-### LOCAL AGENT SKILLS
-
-This repository can _optionaly_ deploy my [guhcampos-skills](https://github.com/guhcampos/guhcampos-skills),
-a collection of my generally useful Agent Skills.
-
-By default, the repository will be cloned into `$HOME/.local/share/guhcampos-skills` and each
+By default, the repository will be cloned into the same directory containing this repo and each
 individual skill will be symlinked into `$HOME/.agents/skills`.
 
 >[!NOTE]
@@ -167,6 +147,79 @@ a series of housekeeping tasks:
 
 All errors are simply ignored and logged into `~/.local/state/workstation-maintenance/error.log`,
 which is overwritten on every execution: it always reflects the latest run.
+
+### WORKSPACE SANDBOXES
+
+#### USAGE
+
+```bash
+make sandbox <sandbox-name>
+# or
+make sandboxes
+```
+
+My workstation setup employs multiple _Workspace Sandboxes_ : dedicated user accounts for each
+workspace environment I work on: each _sandbox_ gets its own UNIX `user` and `group`, and my own
+user gets added to all groups. Each user's `$HOME` directory and eventual shared directories have
+group-write permissions so I can work on these sandboxes from the outside, but processes executing
+in the sandbox run as their own.
+
+This is more lightweight than having to maintain dev-containers, as it does not require any software
+to be installed, services to be started or mounts to be configured, and it's sufficient for
+executing an AI agent within the sandboxes with peace of mind that it won't touch anything it's not
+supposed to.
+
+ Each `sandbox`  gets a codename, so I can keep this repository public without
+ giving away any projects or employers I might be working on at the moment.
+
+>[!Note]
+> Codenames use the [NATO Phonetic Alphabet](https://en.wikipedia.org/wiki/NATO_phonetic_alphabet) -
+I know I'm **Brazilian**, but these are the most generic names I could think of, and calling them
+anything else would potentially give hints about the project nature, which we want to avoid.
+
+#### EXAMPLE
+
+Say I've got a new Mac and I'm going to be working on projects `alpha`, `charlie` and `zulo` on that
+machine, I can just do:
+
+```bash
+make sandboxes alpha charlie zulo
+```
+
+and three users will be created on this machine, each with their own `$HOME` directories, dotfiles,
+keychains and completely isolated from each other by filesystem permissions and ACLS. I get write
+access to all their `$HOME` directories, so I can jump into each and work on them with complete
+isolation.
+
+#### AI AGENTS
+
+Each `sandbox` also gets its own AI Agent: an instance of `opencode` that runs as their uid using
+their own credentials - and to which I can connect to from my own shell or using opencode http,
+making it very easy to also do agentic coding with the proper isolation.
+
+On a mac, the `opencode serve` instance for each `sandbox` is automatically triggered by `launchd`
+when a connection is first attempted. Connections can be initiated with:
+
+for HTTP clients:
+
+```bash
+${HOME}/.local/bin/opencode-client <sandbox>
+```
+
+for ACP clients:
+
+```bash
+${HOME}/.local/bin/opencode-acp-client <sandbox>
+```
+
+>[!WARNING]
+> The listeners are legacy `launchd` daemons, so macOS Background Task
+> Management can disallow them. A disallowed listener loads after a deploy,
+> but the next boot refuses it: connections then fail until you re-approve
+> the items in System Settings → General → Login Items & Extensions (or run
+> `sudo sfltool resetbtm`) and bootstrap them again. The
+> `opencode-agents` maintenance task detects this state.
+
 
 ## CONFIGURATION
 

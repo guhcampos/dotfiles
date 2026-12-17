@@ -54,3 +54,13 @@ repos:
     rev: v8.30.1
     hooks:
       - id: gitleaks
+
+  # test suite: debian container running `make all` (runs on pre-push)
+  - repo: local
+    hooks:
+      - id: debian-container-test-suite
+        name: test suite (debian container, make all)
+        entry: make test
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
